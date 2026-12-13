@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "AgentGuard POC",
+  "version": "0.2",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*"
+      ],
+      "js": [
+        "sites.js",
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}
