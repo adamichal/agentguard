@@ -1,0 +1,51 @@
+{
+  "job_id": "job-1",
+  "items": [
+    {
+      "item_id": "text",
+      "display_name": "הודעה",
+      "file_type": "text",
+      "coverage": {
+        "status": "full",
+        "uncovered": []
+      },
+      "findings": [
+        {
+          "finding_id": "f-1",
+          "segment_id": "text:0",
+          "start": 26,
+          "end": 38,
+          "text": "ישראל ישראלי",
+          "category": "PERSON",
+          "confidence": 0.93,
+          "severity": "high",
+          "detector": "ner",
+          "explanation_he": "שם של אדם"
+        }
+      ],
+      "plan": {
+        "file_id": "text",
+        "ops": [
+          {
+            "op_id": "op-1",
+            "finding_ids": [
+              "f-1"
+            ],
+            "segment_id": "text:0",
+            "start": 26,
+            "end": 38,
+            "action": "pseudonymize",
+            "replacement": "PERSON_001",
+            "reversible": true,
+            "enabled": true
+          }
+        ],
+        "strip_hidden": true
+      },
+      "severity": "high",
+      "injection_detected": false,
+      "error": null
+    }
+  ],
+  "needs_review": true
+}

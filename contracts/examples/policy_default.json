@@ -1,0 +1,135 @@
+{
+  "policy_version": 1,
+  "org_name": "C2 (demo)",
+  "enforcement": "warn",
+  "block_categories": [],
+  "categories": {
+    "NATIONAL_ID": {
+      "enabled": true,
+      "action": "pseudonymize",
+      "min_confidence": 0.9
+    },
+    "CREDIT_CARD": {
+      "enabled": true,
+      "action": "redact",
+      "min_confidence": 0.9
+    },
+    "IBAN": {
+      "enabled": true,
+      "action": "pseudonymize",
+      "min_confidence": 0.6
+    },
+    "BANK_ACCOUNT": {
+      "enabled": true,
+      "action": "pseudonymize",
+      "min_confidence": 0.6
+    },
+    "PHONE": {
+      "enabled": true,
+      "action": "pseudonymize",
+      "min_confidence": 0.6
+    },
+    "EMAIL": {
+      "enabled": true,
+      "action": "pseudonymize",
+      "min_confidence": 0.6
+    },
+    "PERSON": {
+      "enabled": true,
+      "action": "pseudonymize",
+      "min_confidence": 0.6
+    },
+    "ORG": {
+      "enabled": true,
+      "action": "pseudonymize",
+      "min_confidence": 0.6
+    },
+    "LOCATION": {
+      "enabled": true,
+      "action": "pseudonymize",
+      "min_confidence": 0.6
+    },
+    "PROJECT": {
+      "enabled": true,
+      "action": "pseudonymize",
+      "min_confidence": 0.6
+    },
+    "AMOUNT": {
+      "enabled": true,
+      "action": "generalize",
+      "min_confidence": 0.6
+    },
+    "DATE": {
+      "enabled": true,
+      "action": "warn",
+      "min_confidence": 0.6
+    },
+    "ORG_TERM": {
+      "enabled": true,
+      "action": "pseudonymize",
+      "min_confidence": 0.6
+    },
+    "PROMPT_INJECTION": {
+      "enabled": true,
+      "action": "strip",
+      "min_confidence": 0.7
+    },
+    "HIDDEN_CONTENT": {
+      "enabled": true,
+      "action": "strip",
+      "min_confidence": 0.0
+    }
+  },
+  "dictionary": [
+    {
+      "term": "פרויקט מגדלי הים",
+      "category": "ORG_TERM",
+      "action": "pseudonymize"
+    }
+  ],
+  "amount_buckets": [
+    {
+      "up_to": 100000.0,
+      "label_he": "עד 100 אלף ₪"
+    },
+    {
+      "up_to": 1000000.0,
+      "label_he": "בין 100 אלף למיליון ₪"
+    },
+    {
+      "up_to": 5000000.0,
+      "label_he": "בין 1 ל-5 מיליון ₪"
+    },
+    {
+      "up_to": null,
+      "label_he": "מעל 5 מיליון ₪"
+    }
+  ],
+  "injection_min_confidence": 0.7,
+  "strip_hidden_content": true,
+  "pseudonym_scope": "device",
+  "sites": [
+    {
+      "app": "chatgpt",
+      "host_patterns": [
+        "chatgpt.com",
+        "chat.openai.com"
+      ]
+    },
+    {
+      "app": "claude",
+      "host_patterns": [
+        "claude.ai"
+      ]
+    },
+    {
+      "app": "gemini",
+      "host_patterns": [
+        "gemini.google.com"
+      ]
+    }
+  ],
+  "scan_timeout_seconds": 90,
+  "max_file_mb": 25,
+  "updated_at": "2026-12-14T18:00:00Z"
+}

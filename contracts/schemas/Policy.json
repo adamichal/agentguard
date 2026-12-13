@@ -1,0 +1,236 @@
+{
+  "$defs": {
+    "Action": {
+      "enum": [
+        "pseudonymize",
+        "generalize",
+        "redact",
+        "strip",
+        "warn",
+        "ignore"
+      ],
+      "title": "Action",
+      "type": "string"
+    },
+    "AmountBucket": {
+      "properties": {
+        "up_to": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Up To"
+        },
+        "label_he": {
+          "title": "Label He",
+          "type": "string"
+        }
+      },
+      "required": [
+        "up_to",
+        "label_he"
+      ],
+      "title": "AmountBucket",
+      "type": "object"
+    },
+    "Category": {
+      "enum": [
+        "NATIONAL_ID",
+        "CREDIT_CARD",
+        "IBAN",
+        "BANK_ACCOUNT",
+        "PHONE",
+        "EMAIL",
+        "PERSON",
+        "ORG",
+        "LOCATION",
+        "PROJECT",
+        "AMOUNT",
+        "DATE",
+        "ORG_TERM",
+        "PROMPT_INJECTION",
+        "HIDDEN_CONTENT"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "CategoryRule": {
+      "properties": {
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "action": {
+          "$ref": "#/$defs/Action"
+        },
+        "min_confidence": {
+          "default": 0.6,
+          "title": "Min Confidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "CategoryRule",
+      "type": "object"
+    },
+    "DictionaryTerm": {
+      "properties": {
+        "term": {
+          "title": "Term",
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/$defs/Category",
+          "default": "ORG_TERM"
+        },
+        "action": {
+          "$ref": "#/$defs/Action",
+          "default": "pseudonymize"
+        }
+      },
+      "required": [
+        "term"
+      ],
+      "title": "DictionaryTerm",
+      "type": "object"
+    },
+    "SiteRule": {
+      "properties": {
+        "app": {
+          "enum": [
+            "chatgpt",
+            "claude",
+            "gemini",
+            "chatgpt_desktop",
+            "claude_desktop"
+          ],
+          "title": "App",
+          "type": "string"
+        },
+        "host_patterns": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Host Patterns",
+          "type": "array"
+        }
+      },
+      "required": [
+        "app",
+        "host_patterns"
+      ],
+      "title": "SiteRule",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "policy_version": {
+      "title": "Policy Version",
+      "type": "integer"
+    },
+    "org_name": {
+      "title": "Org Name",
+      "type": "string"
+    },
+    "enforcement": {
+      "default": "warn",
+      "enum": [
+        "warn",
+        "block"
+      ],
+      "title": "Enforcement",
+      "type": "string"
+    },
+    "block_categories": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Category"
+      },
+      "title": "Block Categories",
+      "type": "array"
+    },
+    "categories": {
+      "additionalProperties": {
+        "$ref": "#/$defs/CategoryRule"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/Category"
+      },
+      "title": "Categories",
+      "type": "object"
+    },
+    "dictionary": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DictionaryTerm"
+      },
+      "title": "Dictionary",
+      "type": "array"
+    },
+    "amount_buckets": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/AmountBucket"
+      },
+      "title": "Amount Buckets",
+      "type": "array"
+    },
+    "injection_min_confidence": {
+      "default": 0.7,
+      "title": "Injection Min Confidence",
+      "type": "number"
+    },
+    "strip_hidden_content": {
+      "default": true,
+      "title": "Strip Hidden Content",
+      "type": "boolean"
+    },
+    "pseudonym_scope": {
+      "default": "device",
+      "enum": [
+        "device",
+        "job"
+      ],
+      "title": "Pseudonym Scope",
+      "type": "string"
+    },
+    "sites": {
+      "items": {
+        "$ref": "#/$defs/SiteRule"
+      },
+      "title": "Sites",
+      "type": "array"
+    },
+    "scan_timeout_seconds": {
+      "default": 90,
+      "title": "Scan Timeout Seconds",
+      "type": "integer"
+    },
+    "max_file_mb": {
+      "default": 25,
+      "title": "Max File Mb",
+      "type": "integer"
+    },
+    "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "policy_version",
+    "org_name",
+    "categories",
+    "sites",
+    "updated_at"
+  ],
+  "title": "Policy",
+  "type": "object"
+}

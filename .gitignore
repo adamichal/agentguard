@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- AgentGuard ---
+# Node (extension, server/console)
+node_modules/
+dist/
+# Local vault files and test outputs that must not leak
+*.vault
+*.vault.db
+.pytest_cache/

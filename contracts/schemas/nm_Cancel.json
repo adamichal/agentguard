@@ -1,0 +1,26 @@
+{
+  "properties": {
+    "v": {
+      "const": 1,
+      "default": 1,
+      "title": "V",
+      "type": "integer"
+    },
+    "req_id": {
+      "description": "UUID chosen by the extension, echoed by the agent",
+      "title": "Req Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "cancel",
+      "default": "cancel",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "req_id"
+  ],
+  "title": "Cancel",
+  "type": "object"
+}

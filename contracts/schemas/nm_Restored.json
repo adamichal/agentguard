@@ -1,0 +1,36 @@
+{
+  "properties": {
+    "v": {
+      "const": 1,
+      "default": 1,
+      "title": "V",
+      "type": "integer"
+    },
+    "req_id": {
+      "description": "UUID chosen by the extension, echoed by the agent",
+      "title": "Req Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "restored",
+      "default": "restored",
+      "title": "Type",
+      "type": "string"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    },
+    "replaced": {
+      "title": "Replaced",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "req_id",
+    "text",
+    "replaced"
+  ],
+  "title": "Restored",
+  "type": "object"
+}

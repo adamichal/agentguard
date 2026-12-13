@@ -1,0 +1,19 @@
+{
+  "file_id": "text",
+  "ops": [
+    {
+      "op_id": "op-1",
+      "finding_ids": [
+        "f-1"
+      ],
+      "segment_id": "text:0",
+      "start": 26,
+      "end": 38,
+      "action": "pseudonymize",
+      "replacement": "PERSON_001",
+      "reversible": true,
+      "enabled": true
+    }
+  ],
+  "strip_hidden": true
+}

@@ -1,0 +1,43 @@
+{
+  "properties": {
+    "v": {
+      "const": 1,
+      "default": 1,
+      "title": "V",
+      "type": "integer"
+    },
+    "req_id": {
+      "description": "UUID chosen by the extension, echoed by the agent",
+      "title": "Req Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "scan_text",
+      "default": "scan_text",
+      "title": "Type",
+      "type": "string"
+    },
+    "app": {
+      "enum": [
+        "chatgpt",
+        "claude",
+        "gemini",
+        "chatgpt_desktop",
+        "claude_desktop"
+      ],
+      "title": "App",
+      "type": "string"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "req_id",
+    "app",
+    "text"
+  ],
+  "title": "ScanText",
+  "type": "object"
+}

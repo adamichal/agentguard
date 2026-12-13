@@ -1,0 +1,109 @@
+{
+  "$defs": {
+    "FileMeta": {
+      "properties": {
+        "file_id": {
+          "title": "File Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "mime": {
+          "title": "Mime",
+          "type": "string"
+        },
+        "file_type": {
+          "$ref": "#/$defs/FileType"
+        },
+        "size": {
+          "title": "Size",
+          "type": "integer"
+        },
+        "chunks": {
+          "title": "Chunks",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file_id",
+        "name",
+        "mime",
+        "file_type",
+        "size",
+        "chunks"
+      ],
+      "title": "FileMeta",
+      "type": "object"
+    },
+    "FileType": {
+      "enum": [
+        "text",
+        "pdf",
+        "docx",
+        "xlsx"
+      ],
+      "title": "FileType",
+      "type": "string"
+    }
+  },
+  "properties": {
+    "v": {
+      "const": 1,
+      "default": 1,
+      "title": "V",
+      "type": "integer"
+    },
+    "req_id": {
+      "description": "UUID chosen by the extension, echoed by the agent",
+      "title": "Req Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "verdict",
+      "default": "verdict",
+      "title": "Type",
+      "type": "string"
+    },
+    "decision": {
+      "enum": [
+        "release",
+        "cancel"
+      ],
+      "title": "Decision",
+      "type": "string"
+    },
+    "text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Text"
+    },
+    "files": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/FileMeta"
+      },
+      "title": "Files",
+      "type": "array"
+    },
+    "job_id": {
+      "title": "Job Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "req_id",
+    "decision",
+    "job_id"
+  ],
+  "title": "Verdict",
+  "type": "object"
+}

@@ -1,0 +1,205 @@
+{
+  "$defs": {
+    "FileType": {
+      "enum": [
+        "text",
+        "pdf",
+        "docx",
+        "xlsx"
+      ],
+      "title": "FileType",
+      "type": "string"
+    },
+    "Location": {
+      "properties": {
+        "file_type": {
+          "$ref": "#/$defs/FileType"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "paragraph": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paragraph"
+        },
+        "table": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table"
+        },
+        "part": {
+          "anyOf": [
+            {
+              "enum": [
+                "body",
+                "header",
+                "footer",
+                "comment",
+                "footnote",
+                "textbox",
+                "metadata",
+                "sheet_name",
+                "cell",
+                "formula"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "body",
+          "title": "Part"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "cell": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cell"
+        }
+      },
+      "required": [
+        "file_type"
+      ],
+      "title": "Location",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "segment_id": {
+      "title": "Segment Id",
+      "type": "string"
+    },
+    "file_id": {
+      "title": "File Id",
+      "type": "string"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    },
+    "location": {
+      "$ref": "#/$defs/Location"
+    },
+    "hidden": {
+      "default": false,
+      "title": "Hidden",
+      "type": "boolean"
+    },
+    "hidden_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "white_text",
+            "tiny_font",
+            "off_page",
+            "vanish_property",
+            "hidden_sheet",
+            "hidden_row_col",
+            "zero_opacity",
+            "covered",
+            "comment",
+            "metadata"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Hidden Reason"
+    }
+  },
+  "required": [
+    "segment_id",
+    "file_id",
+    "text",
+    "location"
+  ],
+  "title": "Segment",
+  "type": "object"
+}

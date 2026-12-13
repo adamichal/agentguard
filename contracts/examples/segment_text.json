@@ -1,0 +1,17 @@
+{
+  "segment_id": "text:0",
+  "file_id": "text",
+  "text": "שלום, מצורף כתב התביעה של ישראל ישראלי, ת\"ז 123456782.",
+  "location": {
+    "file_type": "text",
+    "page": null,
+    "bbox": null,
+    "paragraph": null,
+    "table": null,
+    "part": "body",
+    "sheet": null,
+    "cell": null
+  },
+  "hidden": false,
+  "hidden_reason": null
+}

@@ -1,0 +1,107 @@
+{
+  "$defs": {
+    "FileMeta": {
+      "properties": {
+        "file_id": {
+          "title": "File Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "mime": {
+          "title": "Mime",
+          "type": "string"
+        },
+        "file_type": {
+          "$ref": "#/$defs/FileType"
+        },
+        "size": {
+          "title": "Size",
+          "type": "integer"
+        },
+        "chunks": {
+          "title": "Chunks",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file_id",
+        "name",
+        "mime",
+        "file_type",
+        "size",
+        "chunks"
+      ],
+      "title": "FileMeta",
+      "type": "object"
+    },
+    "FileType": {
+      "enum": [
+        "text",
+        "pdf",
+        "docx",
+        "xlsx"
+      ],
+      "title": "FileType",
+      "type": "string"
+    }
+  },
+  "properties": {
+    "v": {
+      "const": 1,
+      "default": 1,
+      "title": "V",
+      "type": "integer"
+    },
+    "req_id": {
+      "description": "UUID chosen by the extension, echoed by the agent",
+      "title": "Req Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "scan_files_begin",
+      "default": "scan_files_begin",
+      "title": "Type",
+      "type": "string"
+    },
+    "app": {
+      "enum": [
+        "chatgpt",
+        "claude",
+        "gemini",
+        "chatgpt_desktop",
+        "claude_desktop"
+      ],
+      "title": "App",
+      "type": "string"
+    },
+    "files": {
+      "items": {
+        "$ref": "#/$defs/FileMeta"
+      },
+      "title": "Files",
+      "type": "array"
+    },
+    "text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Text"
+    }
+  },
+  "required": [
+    "req_id",
+    "app",
+    "files"
+  ],
+  "title": "ScanFilesBegin",
+  "type": "object"
+}

@@ -1,0 +1,99 @@
+{
+  "$defs": {
+    "ItemDecision": {
+      "properties": {
+        "item_id": {
+          "title": "Item Id",
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "clean",
+            "original",
+            "drop"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "overrides": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OpOverride"
+          },
+          "title": "Overrides",
+          "type": "array"
+        }
+      },
+      "required": [
+        "item_id",
+        "action"
+      ],
+      "title": "ItemDecision",
+      "type": "object"
+    },
+    "OpOverride": {
+      "properties": {
+        "op_id": {
+          "title": "Op Id",
+          "type": "string"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "replacement": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replacement"
+        }
+      },
+      "required": [
+        "op_id",
+        "enabled"
+      ],
+      "title": "OpOverride",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "job_id": {
+      "title": "Job Id",
+      "type": "string"
+    },
+    "action": {
+      "enum": [
+        "approve",
+        "cancel"
+      ],
+      "title": "Action",
+      "type": "string"
+    },
+    "items": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ItemDecision"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "decided_at": {
+      "format": "date-time",
+      "title": "Decided At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "job_id",
+    "action",
+    "decided_at"
+  ],
+  "title": "WorkerDecision",
+  "type": "object"
+}

@@ -1,0 +1,114 @@
+{
+  "$defs": {
+    "FileType": {
+      "enum": [
+        "text",
+        "pdf",
+        "docx",
+        "xlsx"
+      ],
+      "title": "FileType",
+      "type": "string"
+    },
+    "JobFile": {
+      "properties": {
+        "file_id": {
+          "title": "File Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "file_type": {
+          "$ref": "#/$defs/FileType"
+        },
+        "size": {
+          "title": "Size",
+          "type": "integer"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file_id",
+        "name",
+        "file_type",
+        "size",
+        "path"
+      ],
+      "title": "JobFile",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "contract_version": {
+      "default": "1.0",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "job_id": {
+      "title": "Job Id",
+      "type": "string"
+    },
+    "channel": {
+      "enum": [
+        "web",
+        "desktop"
+      ],
+      "title": "Channel",
+      "type": "string"
+    },
+    "app": {
+      "enum": [
+        "chatgpt",
+        "claude",
+        "gemini",
+        "chatgpt_desktop",
+        "claude_desktop"
+      ],
+      "title": "App",
+      "type": "string"
+    },
+    "text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Text"
+    },
+    "files": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/JobFile"
+      },
+      "title": "Files",
+      "type": "array"
+    },
+    "scope_id": {
+      "default": "default",
+      "title": "Scope Id",
+      "type": "string"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "job_id",
+    "channel",
+    "app",
+    "created_at"
+  ],
+  "title": "Job",
+  "type": "object"
+}

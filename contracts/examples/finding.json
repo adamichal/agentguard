@@ -1,0 +1,12 @@
+{
+  "finding_id": "f-1",
+  "segment_id": "text:0",
+  "start": 26,
+  "end": 38,
+  "text": "ישראל ישראלי",
+  "category": "PERSON",
+  "confidence": 0.93,
+  "severity": "high",
+  "detector": "ner",
+  "explanation_he": "שם של אדם"
+}

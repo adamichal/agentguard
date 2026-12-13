@@ -1,0 +1,281 @@
+{
+  "$defs": {
+    "ErrorInfo": {
+      "properties": {
+        "code": {
+          "enum": [
+            "unsupported_type",
+            "corrupt_file",
+            "encrypted_file",
+            "too_large",
+            "timeout",
+            "internal",
+            "agent_unavailable",
+            "bad_request"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "retriable": {
+          "default": false,
+          "title": "Retriable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "ErrorInfo",
+      "type": "object"
+    },
+    "FileType": {
+      "enum": [
+        "text",
+        "pdf",
+        "docx",
+        "xlsx"
+      ],
+      "title": "FileType",
+      "type": "string"
+    },
+    "Location": {
+      "properties": {
+        "file_type": {
+          "$ref": "#/$defs/FileType"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "paragraph": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paragraph"
+        },
+        "table": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table"
+        },
+        "part": {
+          "anyOf": [
+            {
+              "enum": [
+                "body",
+                "header",
+                "footer",
+                "comment",
+                "footnote",
+                "textbox",
+                "metadata",
+                "sheet_name",
+                "cell",
+                "formula"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "body",
+          "title": "Part"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "cell": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cell"
+        }
+      },
+      "required": [
+        "file_type"
+      ],
+      "title": "Location",
+      "type": "object"
+    },
+    "Residue": {
+      "properties": {
+        "op_id": {
+          "title": "Op Id",
+          "type": "string"
+        },
+        "found_in": {
+          "$ref": "#/$defs/Location"
+        }
+      },
+      "required": [
+        "op_id",
+        "found_in"
+      ],
+      "title": "Residue",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "file_id": {
+      "title": "File Id",
+      "type": "string"
+    },
+    "output_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Output Path"
+    },
+    "output_text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Output Text"
+    },
+    "applied_op_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Applied Op Ids",
+      "type": "array"
+    },
+    "failed_op_ids": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Failed Op Ids",
+      "type": "array"
+    },
+    "hidden_removed": {
+      "default": 0,
+      "title": "Hidden Removed",
+      "type": "integer"
+    },
+    "residue_check_passed": {
+      "title": "Residue Check Passed",
+      "type": "boolean"
+    },
+    "residues": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Residue"
+      },
+      "title": "Residues",
+      "type": "array"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ErrorInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "file_id",
+    "applied_op_ids",
+    "residue_check_passed"
+  ],
+  "title": "ApplyResult",
+  "type": "object"
+}

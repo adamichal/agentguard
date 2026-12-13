@@ -1,0 +1,47 @@
+{
+  "properties": {
+    "v": {
+      "const": 1,
+      "default": 1,
+      "title": "V",
+      "type": "integer"
+    },
+    "req_id": {
+      "description": "UUID chosen by the extension, echoed by the agent",
+      "title": "Req Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "progress",
+      "default": "progress",
+      "title": "Type",
+      "type": "string"
+    },
+    "stage": {
+      "enum": [
+        "receiving",
+        "scanning",
+        "waiting_for_employee",
+        "preparing"
+      ],
+      "title": "Stage",
+      "type": "string"
+    },
+    "done": {
+      "title": "Done",
+      "type": "integer"
+    },
+    "total": {
+      "title": "Total",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "req_id",
+    "stage",
+    "done",
+    "total"
+  ],
+  "title": "Progress",
+  "type": "object"
+}

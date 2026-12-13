@@ -1,0 +1,99 @@
+{
+  "$defs": {
+    "Category": {
+      "enum": [
+        "NATIONAL_ID",
+        "CREDIT_CARD",
+        "IBAN",
+        "BANK_ACCOUNT",
+        "PHONE",
+        "EMAIL",
+        "PERSON",
+        "ORG",
+        "LOCATION",
+        "PROJECT",
+        "AMOUNT",
+        "DATE",
+        "ORG_TERM",
+        "PROMPT_INJECTION",
+        "HIDDEN_CONTENT"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "Severity": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "title": "Severity",
+      "type": "string"
+    }
+  },
+  "properties": {
+    "finding_id": {
+      "title": "Finding Id",
+      "type": "string"
+    },
+    "segment_id": {
+      "title": "Segment Id",
+      "type": "string"
+    },
+    "start": {
+      "title": "Start",
+      "type": "integer"
+    },
+    "end": {
+      "title": "End",
+      "type": "integer"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    },
+    "category": {
+      "$ref": "#/$defs/Category"
+    },
+    "confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Confidence",
+      "type": "number"
+    },
+    "severity": {
+      "$ref": "#/$defs/Severity"
+    },
+    "detector": {
+      "enum": [
+        "regex",
+        "checksum",
+        "ner",
+        "dictionary",
+        "rules",
+        "model",
+        "hidden"
+      ],
+      "title": "Detector",
+      "type": "string"
+    },
+    "explanation_he": {
+      "title": "Explanation He",
+      "type": "string"
+    }
+  },
+  "required": [
+    "finding_id",
+    "segment_id",
+    "start",
+    "end",
+    "text",
+    "category",
+    "confidence",
+    "severity",
+    "detector",
+    "explanation_he"
+  ],
+  "title": "Finding",
+  "type": "object"
+}
