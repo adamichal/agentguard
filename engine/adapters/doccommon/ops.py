@@ -1,0 +1,118 @@
+"""Shared EditPlan logic for every document adapter (pdf, docx, mock).
+
+Rules this module enforces (proposed as contract clarifications, see CONTRACT_NOTES.md):
+- offsets are Python str indices (code points) into Segment.text, 0 <= start < end <= len(text)
+  (start == end is allowed only for nothing; an empty range is rejected)
+- ops on the same segment must not overlap; overlapping ops are rejected, not merged
+- WARN / IGNORE never appear in a plan
+- disabled ops (enabled=False) are skipped and are not reported as applied or failed
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from agentguard_contracts import Action, EditOp, EditPlan, ExtractResult, Segment
+
+
+@dataclass
+class PlanCheck:
+    """Result of validating a plan against the segments it was made for."""
+    ok_ops: list[EditOp] = field(default_factory=list)
+    failed: dict[str, str] = field(default_factory=dict)   # op_id -> reason
+
+
+def check_plan(segments: list[Segment], plan: EditPlan) -> PlanCheck:
+    by_id = {s.segment_id: s for s in segments}
+    out = PlanCheck()
+    per_segment: dict[str, list[EditOp]] = {}
+    for op in plan.ops:
+        if not op.enabled:
+            continue
+        seg = by_id.get(op.segment_id)
+        if seg is None:
+            out.failed[op.op_id] = "unknown_segment"
+            continue
+        if op.action in (Action.WARN, Action.IGNORE):
+            out.failed[op.op_id] = "action_not_allowed_in_plan"
+            continue
+        if not (0 <= op.start < op.end <= len(seg.text)):
+            out.failed[op.op_id] = "bad_offsets"
+            continue
+        per_segment.setdefault(op.segment_id, []).append(op)
+
+    for ops in per_segment.values():
+        ops.sort(key=lambda o: (o.start, o.end))
+        prev: EditOp | None = None
+        for op in ops:
+            if prev is not None and op.start < prev.end:
+                out.failed[op.op_id] = f"overlaps:{prev.op_id}"
+                continue
+            out.ok_ops.append(op)
+            prev = op
+    return out
+
+
+def apply_to_text(text: str, ops: list[EditOp]) -> str:
+    """Apply non-overlapping ops of ONE segment; right to left so offsets stay valid."""
+    for op in sorted(ops, key=lambda o: o.start, reverse=True):
+        text = text[: op.start] + op.replacement + text[op.end:]
+    return text
+
+
+def apply_to_segments(segments: list[Segment], plan: EditPlan) -> tuple[list[Segment], PlanCheck, int]:
+    """Clean copy of the segments: ops applied, hidden segments dropped if plan.strip_hidden.
+
+    Returns (clean segments, plan check, number of hidden segments removed).
+    """
+    check = check_plan(segments, plan)
+    by_seg: dict[str, list[EditOp]] = {}
+    for op in check.ok_ops:
+        by_seg.setdefault(op.segment_id, []).append(op)
+
+    clean: list[Segment] = []
+    hidden_removed = 0
+    for seg in segments:
+        if seg.hidden and plan.strip_hidden:
+            hidden_removed += 1
+            continue
+        new_text = apply_to_text(seg.text, by_seg.get(seg.segment_id, []))
+        clean.append(seg.model_copy(update={"text": new_text}))
+    return clean, check, hidden_removed
+
+
+def removed_values(extract: ExtractResult, plan: EditPlan, applied: list[EditOp]) -> dict[str, str]:
+    """op_id -> original text that must NOT survive in the clean copy (residue check input).
+
+    Values of hidden segments that were stripped are reported under the key 'hidden:<segment_id>'.
+    """
+    by_id = {s.segment_id: s for s in extract.segments}
+    vals = {op.op_id: by_id[op.segment_id].text[op.start:op.end] for op in applied}
+    if plan.strip_hidden:
+        for s in extract.segments:
+            if s.hidden and s.text.strip():
+                vals[f"hidden:{s.segment_id}"] = s.text
+    return vals
+
+
+def _norm(s: str) -> str:
+    return " ".join(s.split())
+
+
+def find_residues(clean_segments: list[Segment], removed: dict[str, str], min_len: int = 3):
+    """Search the re-extracted clean copy for every removed value.
+
+    Whitespace is normalised on both sides (a docx run split or a pdf line break must not
+    hide a residue). Values shorter than min_len are skipped: they match by chance.
+    """
+    from agentguard_contracts import Residue
+
+    residues: list[Residue] = []
+    for key, value in removed.items():
+        needle = _norm(value)
+        if len(needle) < min_len:
+            continue
+        for seg in clean_segments:
+            if needle in _norm(seg.text):
+                residues.append(Residue(op_id=key, found_in=seg.location))
+                break
+    return residues
