@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>שחזור תשובה – AgentGuard</title>
+<style>
+  :root { --fg:#1d1d1f; --muted:#6b6b70; --line:#d9d9de; --bg:#fff; --accent:#2457c5; --warn:#a15c00; --warn-bg:#fff6e5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; font: 15px/1.6 "Segoe UI", Arial, sans-serif; color: var(--fg); background: var(--bg); }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  p.hint { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+  textarea, .out { width: 100%; min-height: 140px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; white-space: pre-wrap; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+  button { padding: 7px 16px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .status { color: var(--muted); font-size: 13px; }
+  .warn { display: none; margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 13px; }
+  .local { margin-top: 14px; color: var(--muted); font-size: 12px; }
+  .mock { display: none; color: var(--warn); font-size: 12px; }
+</style>
+</head>
+<body>
+  <h1>שחזור תשובה</h1>
+  <p class="hint">מדביקים את התשובה שהתקבלה מה-AI. השמות והפרטים האמיתיים מוחזרים במקום הזהויות הבדויות.</p>
+  <span class="mock" id="mock">מצב בדיקה: פונקציית דמה, לא הכספת האמיתית</span>
+
+  <textarea id="input" placeholder="הדביקו כאן תשובה, למשל: PERSON_001 צריך לשלם עד סוף החודש"></textarea>
+  <div class="row">
+    <button id="restore">שחזור</button>
+    <button id="clear" class="secondary">ניקוי</button>
+    <span class="status" id="status"></span>
+  </div>
+
+  <div class="out" id="output" aria-live="polite"></div>
+  <div class="row"><button id="copy" class="secondary" disabled>העתקה</button></div>
+  <div class="warn" id="warn"></div>
+  <p class="local">השחזור נעשה במחשב שלך בלבד. הטקסט המשוחזר לא נשלח לשום שרת.</p>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var api = null;
+
+  // Browser test mode: same contract as window.pywebview.api.restore -> RestoreResult
+  var MOCK = { "PERSON_001": "ישראל ישראלי", "ID_001": "123456782", "ORG_001": "אלפא נדל\"ן בע\"מ" };
+  var TOKEN = /(?<![A-Za-z0-9])((?:PERSON|ORG|LOC|PROJECT|ID|CARD|IBAN|ACCOUNT|PHONE|EMAIL|TERM)_[0-9]{3,})(?![0-9])/g;
+  var mockApi = {
+    restore: function (text) {
+      var replaced = 0, unknown = [];
+      var out = text.replace(TOKEN, function (tok) {
+        if (Object.prototype.hasOwnProperty.call(MOCK, tok)) { replaced++; return MOCK[tok]; }
+        if (unknown.indexOf(tok) < 0) unknown.push(tok);
+        return tok;
+      });
+      return Promise.resolve({ text: out, replaced: replaced, unknown_tokens: unknown });
+    }
+  };
+
+  function ready() {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.restore) {
+      api = window.pywebview.api;
+    } else {
+      api = mockApi;
+      $("mock").style.display = "block";
+    }
+  }
+  window.addEventListener("pywebviewready", ready);
+  // outside pywebview the event never fires
+  setTimeout(function () { if (!api) ready(); }, 300);
+
+  function show(res) {
+    $("output").textContent = res.text;
+    $("copy").disabled = !res.text;
+    $("status").textContent = res.replaced ? ("הוחלפו " + res.replaced + " ערכים") : "לא נמצאו זהויות בדויות";
+    var w = $("warn");
+    if (res.unknown_tokens && res.unknown_tokens.length) {
+      w.textContent = "לא נמצאו בכספת: " + res.unknown_tokens.join(", ") + ". ייתכן שהם מעבודה אחרת או ממחשב אחר.";
+      w.style.display = "block";
+    } else { w.style.display = "none"; }
+  }
+
+  $("restore").addEventListener("click", function () {
+    if (!api) ready();
+    var text = $("input").value;
+    if (!text.trim()) { $("status").textContent = "אין טקסט לשחזור"; return; }
+    $("restore").disabled = true;
+    $("status").textContent = "משחזר…";
+    Promise.resolve(api.restore(text)).then(show, function () {
+      $("status").textContent = "השחזור נכשל. נסו שוב.";
+    }).then(function () { $("restore").disabled = false; });
+  });
+  $("clear").addEventListener("click", function () {
+    $("input").value = ""; $("output").textContent = ""; $("status").textContent = "";
+    $("warn").style.display = "none"; $("copy").disabled = true;
+  });
+  $("copy").addEventListener("click", function () {
+    var t = $("output").textContent;
+    if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { $("status").textContent = "הועתק"; });
+  });
+})();
+</script>
+</body>
+</html>
