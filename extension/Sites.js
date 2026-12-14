@@ -4,6 +4,8 @@
 // box     - the element the user types into
 // send    - the site's send button
 // resend  - how to send after the text was replaced: "form" (form.requestSubmit) or "button" (click send)
+// fileInput - optional site-specific file picker selector
+// inject  - optional order for handing scanned files back to the site
 // checked - date the selectors were checked against the real page; null = not checked yet
 
 globalThis.AG_SITES = [
@@ -18,18 +20,21 @@ globalThis.AG_SITES = [
   {
     app: "claude",
     hosts: ["claude.ai"],
-    box: "div.ProseMirror[contenteditable='true']",      // NOT CHECKED
-    send: "button[aria-label='Send message']",            // NOT CHECKED
+    box: "[data-cds='Editor'][data-testid='chat-input'][contenteditable='true']",
+    send: "button[data-testid='chat-input-send']",
     resend: "button",
-    checked: null,
+    fileInput: "input[type='file'][data-testid='file-upload']",
+    inject: ["input", "paste", "drop"],
+    checked: "2026-12-14",
   },
   {
     app: "gemini",
     hosts: ["gemini.google.com"],
-    box: "rich-textarea [contenteditable='true']",       // NOT CHECKED
-    send: "button[aria-label='Send message']",            // NOT CHECKED
+    box: "rich-textarea .ql-editor[contenteditable='true'][role='textbox']",
+    send: "[data-test-id='send-button-container'] button",
     resend: "button",
-    checked: null,
+    inject: ["input", "paste", "drop"],
+    checked: "2026-12-14",
   },
 ];
 

@@ -207,6 +207,51 @@ function liveTarget(target) {
   return target?.isConnected ? target : (findBox() || document.body);
 }
 
+function clearDragHover(target, coords) {
+  const ev = new DragEvent("dragleave", {
+    bubbles: true, composed: true, ...coords,
+  });
+  liveTarget(target).dispatchEvent(ev);
+}
+
+// Try the configured ways in order. Canceled drop/paste events are treated as accepted.
+function injectFiles(clean, firstWay, target, coords = {}) {
+  const order = (SITE.inject || [firstWay, "drop", "paste", "input"])
+    .filter((way, index, ways) => ways.indexOf(way) === index);
+
+  for (const way of order) {
+    if (way === "drop") {
+      const ev = new DragEvent("drop", {
+        bubbles: true, cancelable: true, composed: true, ...coords,
+        dataTransfer: toDataTransfer(clean),
+      });
+      ours.add(ev);
+      if (!liveTarget(target).dispatchEvent(ev)) return "drop";
+    } else if (way === "paste") {
+      const box = findBox();
+      if (!box) continue;
+      box.focus();
+      const ev = new ClipboardEvent("paste", {
+        bubbles: true, cancelable: true, composed: true,
+        clipboardData: toDataTransfer(clean),
+      });
+      ours.add(ev);
+      if (!box.dispatchEvent(ev)) return "paste";
+    } else if (way === "input") {
+      const input = (SITE.fileInput && document.querySelector(SITE.fileInput))
+        || document.querySelector("input[type='file']:not([accept^='image'])")
+        || document.querySelector("input[type='file']");
+      if (!input) continue;
+      input.files = toDataTransfer(clean).files;
+      const ev = new Event("change", { bubbles: true });
+      ours.add(ev);
+      input.dispatchEvent(ev);
+      return "input";
+    }
+  }
+  return null;
+}
+
 // 1) file picker (<input type=file>)
 function onFilePicked(e) {
   const input = e.target;
@@ -236,17 +281,18 @@ function onDrop(e) {
   e.preventDefault();
   e.stopImmediatePropagation();
   const { target, clientX, clientY } = e;
+  clearDragHover(target, { clientX, clientY });
   log("file dropped (held):", names(files));
 
   scanFiles(files).then((clean) => {
     if (!clean) return;
-    const ev = new DragEvent("drop", {
-      bubbles: true, cancelable: true, composed: true,
-      clientX, clientY, dataTransfer: toDataTransfer(clean),
-    });
-    ours.add(ev);
-    liveTarget(target).dispatchEvent(ev);
-    log("file dropped (released):", names(clean));
+    const way = injectFiles(clean, "drop", target, { clientX, clientY });
+    if (way) {
+      log(`file dropped (released via ${way}):`, names(clean));
+    } else {
+      log("file dropped: the site accepted none of the ways");
+      setBadge("לא הצלחנו לצרף את הקובץ הנקי", "red");
+    }
   });
 }
 
@@ -263,13 +309,13 @@ function onPaste(e) {
 
   scanFiles(files).then((clean) => {
     if (!clean) return;
-    const ev = new ClipboardEvent("paste", {
-      bubbles: true, cancelable: true, composed: true,
-      clipboardData: toDataTransfer(clean),
-    });
-    ours.add(ev);
-    liveTarget(target).dispatchEvent(ev);
-    log("file pasted (released):", names(clean));
+    const way = injectFiles(clean, "paste", target);
+    if (way) {
+      log(`file pasted (released via ${way}):`, names(clean));
+    } else {
+      log("file pasted: the site accepted none of the ways");
+      setBadge("לא הצלחנו לצרף את הקובץ הנקי", "red");
+    }
   });
 }
 
