@@ -1,6 +1,6 @@
 // Site-independent logic. Site details come from sites.js (AG_SITES, AG_GENERIC_BOX).
 
-const AGENT_TIMEOUT_MS = 15000;   // no answer from the agent -> do NOT send
+const AGENT_TIMEOUT_MS = 60000;   // no answer from the agent -> do NOT send
 const HEALTH_TIMEOUT_MS = 15000;  // text box not found by then -> site adapter is broken
 
 const log = (...a) => console.log("[AgentGuard]", ...a);
@@ -57,19 +57,29 @@ function replaceText(box, text) {
   document.execCommand("insertText", false, text);
 }
 
-async function resend(box) {
+// The site enables its send button only after it registered the attachment.
+async function waitForSendButton() {
+  for (let i = 0; i < 40; i++) {
+    const btn = document.querySelector(SITE.send);
+    if (btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true") return btn;
+    await sleep(250);
+  }
+  return null;
+}
+
+async function resend(box, hasText) {
   bypass = true;
   try {
     await sleep(100);
     const form = box.closest("form");
-    if (SITE.resend === "form" && form) {
+    if (hasText && SITE.resend === "form" && form) {
       form.requestSubmit();
       await sleep(500);
       if (!norm(getText(box))) return;          // box emptied -> the site sent it
       log("requestSubmit did not send, clicking the send button");
     }
-    const btn = document.querySelector(SITE.send);
-    if (!btn) throw new Error("send button not found");
+    const btn = await waitForSendButton();
+    if (!btn) throw new Error("send button not found or still disabled");
     btn.click();
     await sleep(100);
   } finally {
@@ -77,13 +87,22 @@ async function resend(box) {
   }
 }
 
-function askAgent(text) {
+function askAgent(request) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("agent timeout")), AGENT_TIMEOUT_MS);
     chrome.runtime
-      .sendMessage({ type: "scan_text", app: SITE.app, text })
+      .sendMessage({ type: "agent_scan", request })
       .then(
-        (reply) => { clearTimeout(timer); resolve(reply); },
+        (reply) => {
+          clearTimeout(timer);
+          if (AG_AGENT_CONTRACT.isError(reply, request.req_id)) {
+            reject(new Error(reply.message));
+          } else if (!AG_AGENT_CONTRACT.isResponse(reply, request)) {
+            reject(new Error("invalid agent response"));
+          } else {
+            resolve(reply);
+          }
+        },
         (err) => { clearTimeout(timer); reject(err); }
       );
   });
@@ -93,39 +112,71 @@ function askAgent(text) {
 async function intercept(e, box) {
   if (bypass || !box) return;
   const text = getText(box);
-  if (!norm(text)) return;
+  if (!norm(text) && pendingFiles.length === 0) return;
 
   e.preventDefault();
   e.stopImmediatePropagation();
   if (busy) return;                              // already scanning; swallow the repeat
   busy = true;
-  log("held:", text);
-  setBadge("בודק את ההודעה...", "amber");
+  const files = pendingFiles.slice();
+  log("held:", text, "files:", names(files));
+  setBadge("בודק את הטקסט והקבצים...", "amber");
 
   try {
+    const request = {
+      v: AG_AGENT_CONTRACT.version,
+      type: "scan_request",
+      req_id: crypto.randomUUID(),
+      app: SITE.app,
+      text,
+      files: await Promise.all(files.map(async (file) => ({
+        name: file.name,
+        mime: file.type || "application/octet-stream",
+        size: file.size,
+        data_b64: await fileToB64(file),
+      }))),
+    };
+
     let reply;
     try {
-      reply = await askAgent(text);
+      reply = await askAgent(request);
     } catch (err) {
       log("agent error:", err.message);
       setBadge("הסוכן לא זמין, ההודעה לא נשלחה", "red");
       return;
     }
-    log("agent replied:", reply);
+    log("agent replied:", reply.decision, "files:", names(reply.files));
 
-    if (reply?.decision !== "release") {
+    if (reply.decision !== "release") {
+      dropPending(files.length);
       setBadge("ההודעה בוטלה", "red");
       return;
     }
 
-    replaceText(box, reply.text);
+    const cleanFiles = reply.files.map((file) =>
+      b64ToFile(file.data_b64, file.name, file.mime)
+    );
+    if (norm(text) || norm(reply.text)) replaceText(box, reply.text);   // file-only: nothing to replace
     if (norm(getText(box)) !== norm(reply.text)) {
       log("replace failed. box has:", getText(box));
+      if (norm(text)) replaceText(box, text);    // roll back: the user's own text returns
       setBadge("החלפת הטקסט נכשלה, ההודעה לא נשלחה", "red");
       return;
     }
 
-    await resend(box);
+    if (cleanFiles.length) {
+      const way = injectFiles(cleanFiles, "input", box);
+      if (!way) {
+        if (norm(getText(box)) !== norm(text)) replaceText(box, text);   // roll back: original text, original files still pending
+        setBadge("הקובץ הנקי לא צורף, ההודעה לא נשלחה; אפשר לנסות שוב", "red");
+        return;
+      }
+      dropPending(files.length);
+      log(`clean files attached via ${way}:`, names(cleanFiles));
+      await sleep(500);
+    }
+
+    await resend(box, !!norm(reply.text));
     log("sent:", reply.text);
     setBadge("פעיל", "green");
   } catch (err) {
@@ -136,10 +187,10 @@ async function intercept(e, box) {
   }
 }
 
-// ---------------------------------------------------------------- files: hold -> scan -> swap -> re-dispatch
-const FILE_TIMEOUT_MS = 30000;
+// ---------------------------------------------------------------- files: hold locally until text and files can be sent together
 const BLOCK_IMAGES = true;          // images are out of scope (no OCR) -> blocked
 const ours = new WeakSet();         // events we dispatched ourselves; let them through
+const pendingFiles = [];
 
 const names = (files) => files.map((f) => f.name);
 
@@ -165,42 +216,65 @@ function toDataTransfer(files) {
   return dt;
 }
 
-function askAgentFiles(files) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("agent timeout")), FILE_TIMEOUT_MS);
-    chrome.runtime
-      .sendMessage({ type: "scan_files", app: SITE.app, files })
-      .then(
-        (reply) => { clearTimeout(timer); resolve(reply); },
-        (err) => { clearTimeout(timer); reject(err); }
-      );
-  });
+function dropPending(count) {
+  pendingFiles.splice(0, count);
+  renderChips();
 }
 
-// Returns the clean File[] to attach, or null = attach nothing.
-async function scanFiles(files) {
+// Our own list of held files, so the user sees them and can remove one with the x.
+function renderChips() {
+  let bar = document.getElementById("ag-files");
+  if (!pendingFiles.length) { bar?.remove(); return; }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "ag-files";
+    bar.style.cssText =
+      "position:fixed;bottom:48px;left:12px;z-index:2147483647;display:flex;flex-direction:column;" +
+      "align-items:flex-start;gap:6px;max-width:calc(100vw - 24px);direction:rtl;font:13px sans-serif";
+    document.body.appendChild(bar);
+  }
+  const sendBtn = document.createElement("button");   // the site's own button stays disabled while the box is empty
+  sendBtn.type = "button";
+  sendBtn.textContent = "שלח בלי להוסיף פרומפט";
+  sendBtn.style.cssText = "border:0;border-radius:14px;padding:3px 12px;background:#1a7f37;color:#fff;cursor:pointer";
+  sendBtn.addEventListener("click", (ev) => {
+    const box = findBox();
+    if (box) intercept(ev, box);
+  });
+  bar.replaceChildren(sendBtn, ...pendingFiles.map((file) => {
+    const chip = document.createElement("span");
+    chip.style.cssText = "background:#fff;color:#222;border:1px solid #999;border-radius:14px;padding:3px 10px";
+    chip.textContent = "📎 " + file.name + " ";
+    const x = document.createElement("button");
+    x.type = "button";
+    x.textContent = "×";
+    x.title = "הסר";
+    x.style.cssText = "border:0;background:none;cursor:pointer;font-size:15px;color:#c62828";
+    x.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (busy) return;
+      const i = pendingFiles.indexOf(file);
+      if (i >= 0) pendingFiles.splice(i, 1);
+      renderChips();
+    });
+    chip.appendChild(x);
+    return chip;
+  }));
+}
+
+function holdFiles(files) {
+  if (busy) {
+    setBadge("לא ניתן להוסיף קבצים בזמן בדיקה; נסי שוב לאחר מכן", "amber");
+    return false;
+  }
   if (BLOCK_IMAGES && files.some((f) => f.type.startsWith("image/"))) {
     setBadge("תמונות לא נתמכות, הקובץ לא צורף", "red");
-    return null;
+    return false;
   }
-  setBadge(`בודק ${files.length} קבצים...`, "amber");
-  try {
-    const payload = await Promise.all(files.map(async (f) => ({
-      name: f.name, mime: f.type, size: f.size, data_b64: await fileToB64(f),
-    })));
-    const reply = await askAgentFiles(payload);
-    log("agent replied (files):", reply?.files?.map((f) => f.name));
-    if (reply?.decision !== "release") {
-      setBadge("הצירוף בוטל", "red");
-      return null;
-    }
-    setBadge("פעיל", "green");
-    return reply.files.map((f) => b64ToFile(f.data_b64, f.name, f.mime));
-  } catch (err) {
-    log("file scan error:", err.message);
-    setBadge("הסוכן לא זמין, הקובץ לא צורף", "red");
-    return null;
-  }
+  pendingFiles.push(...files);
+  renderChips();
+  setBadge(`${pendingFiles.length} קבצים ממתינים לשליחה עם הטקסט`, "amber");
+  return true;
 }
 
 function liveTarget(target) {
@@ -214,7 +288,7 @@ function clearDragHover(target, coords) {
   liveTarget(target).dispatchEvent(ev);
 }
 
-// Try the configured ways in order. Canceled drop/paste events are treated as accepted.
+// Dispatch clean files through the site's configured upload path.
 function injectFiles(clean, firstWay, target, coords = {}) {
   const order = (SITE.inject || [firstWay, "drop", "paste", "input"])
     .filter((way, index, ways) => ways.indexOf(way) === index);
@@ -259,17 +333,9 @@ function onFilePicked(e) {
   const files = [...input.files];
   if (!files.length) return;
 
-  e.stopImmediatePropagation();               // the site never sees the original
-  log("file picked (held):", names(files));
-
-  scanFiles(files).then((clean) => {
-    if (!clean) { input.value = ""; return; }
-    input.files = toDataTransfer(clean).files;
-    const ev = new Event("change", { bubbles: true });
-    ours.add(ev);
-    input.dispatchEvent(ev);
-    log("file picked (released):", names(clean));
-  });
+  e.stopImmediatePropagation();
+  input.value = "";
+  if (holdFiles(files)) log("file picked (held locally):", names(files));
 }
 
 // 2) drag and drop
@@ -282,18 +348,7 @@ function onDrop(e) {
   e.stopImmediatePropagation();
   const { target, clientX, clientY } = e;
   clearDragHover(target, { clientX, clientY });
-  log("file dropped (held):", names(files));
-
-  scanFiles(files).then((clean) => {
-    if (!clean) return;
-    const way = injectFiles(clean, "drop", target, { clientX, clientY });
-    if (way) {
-      log(`file dropped (released via ${way}):`, names(clean));
-    } else {
-      log("file dropped: the site accepted none of the ways");
-      setBadge("לא הצלחנו לצרף את הקובץ הנקי", "red");
-    }
-  });
+  if (holdFiles(files)) log("file dropped (held locally):", names(files));
 }
 
 // 3) paste (Ctrl+V of a copied file or screenshot)
@@ -304,19 +359,7 @@ function onPaste(e) {
 
   e.preventDefault();
   e.stopImmediatePropagation();
-  const { target } = e;
-  log("file pasted (held):", names(files));
-
-  scanFiles(files).then((clean) => {
-    if (!clean) return;
-    const way = injectFiles(clean, "paste", target);
-    if (way) {
-      log(`file pasted (released via ${way}):`, names(clean));
-    } else {
-      log("file pasted: the site accepted none of the ways");
-      setBadge("לא הצלחנו לצרף את הקובץ הנקי", "red");
-    }
-  });
+  if (holdFiles(files)) log("file pasted (held locally):", names(files));
 }
 
 // ---------------------------------------------------------------- early detection (self-check)
@@ -374,7 +417,7 @@ function main() {
     if (box) intercept(e, box);
   }, true);
 
-  // files: held, scanned and swapped before the site sees them
+  // files: held locally, sent with text to the agent, then clean copies are attached
   document.addEventListener("change", onFilePicked, true);
   document.addEventListener("drop", onDrop, true);
   document.addEventListener("paste", onPaste, true);
