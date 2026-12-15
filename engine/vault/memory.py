@@ -1,5 +1,5 @@
-"""In-memory Vault (17.12; also the mock in mocks/mock_vault.py). The encrypted, persistent vault (20-21.12) keeps this
-logic and only adds storage, so everything here is what Agam's planner can rely on now.
+"""In-memory Vault (also the mock in mocks/mock_vault.py). The encrypted, persistent vault
+(encrypted.py) shares this logic (normalize, prefixes, restore_text) and only adds storage.
 
 Guarantees:
 - same value + same category + same scope -> same token, every time (consistent fake identity)
@@ -41,6 +41,32 @@ _DIGITS_ONLY = {Category.NATIONAL_ID, Category.CREDIT_CARD, Category.PHONE, Cate
 _RESTORE_RE = re.compile(rf"(?<![A-Za-z0-9])({TOKEN_REGEX})(?![0-9])")
 
 
+def restore_text(text: str, lookup) -> RestoreResult:
+    """Replace every token in `text` by lookup(token) (None = not ours). Shared by all vaults."""
+    replaced = 0
+    unknown: list[str] = []
+
+    def sub(m: re.Match[str]) -> str:
+        nonlocal replaced
+        tok = m.group(1)
+        original = lookup(tok)
+        if original is None:
+            if tok not in unknown:
+                unknown.append(tok)
+            return tok
+        replaced += 1
+        return original
+
+    return RestoreResult(text=_RESTORE_RE.sub(sub, text), replaced=replaced, unknown_tokens=unknown)
+
+
+def prefix_for(category: Category) -> str:
+    prefix = TOKEN_PREFIX.get(Category(category))
+    if prefix is None:
+        raise ValueError(f"category {Category(category).value} is not pseudonymized (use generalize/redact)")
+    return prefix
+
+
 def normalize(value: str, category: Category) -> str:
     """Key under which a value is remembered: spelling variants of one value share a token."""
     v = unicodedata.normalize("NFC", value).translate(_QUOTES)
@@ -67,9 +93,7 @@ class InMemoryVault:
     # -- Vault protocol -------------------------------------------------
     def pseudonym(self, value: str, category: Category, scope_id: str) -> str:
         category = Category(category)
-        prefix = TOKEN_PREFIX.get(category)
-        if prefix is None:
-            raise ValueError(f"category {category.value} is not pseudonymized (use generalize/redact)")
+        prefix = prefix_for(category)
         key = (scope_id, category, normalize(value, category))
         if not key[2]:
             raise ValueError("empty value")
@@ -84,22 +108,7 @@ class InMemoryVault:
             return token
 
     def restore(self, text: str, scope_id: str) -> RestoreResult:
-        replaced = 0
-        unknown: list[str] = []
-
-        def sub(m: re.Match[str]) -> str:
-            nonlocal replaced
-            tok = m.group(1)
-            original = self._by_token.get((scope_id, tok))
-            if original is None:
-                if tok not in unknown:
-                    unknown.append(tok)
-                return tok
-            replaced += 1
-            return original
-
-        out = _RESTORE_RE.sub(sub, text)
-        return RestoreResult(text=out, replaced=replaced, unknown_tokens=unknown)
+        return restore_text(text, lambda tok: self._by_token.get((scope_id, tok)))
 
     # -- extras (not in the protocol) -----------------------------------
     def size(self, scope_id: str | None = None) -> int:
