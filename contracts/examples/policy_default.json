@@ -107,7 +107,8 @@
   ],
   "injection_min_confidence": 0.7,
   "strip_hidden_content": true,
-  "pseudonym_scope": "device",
+  "pseudonym_scope": "conversation",
+  "mapping_retention_days": 7,
   "sites": [
     {
       "app": "chatgpt",

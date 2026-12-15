@@ -11,7 +11,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-CONTRACT_VERSION = "1.0"
+CONTRACT_VERSION = "1.1"
 
 
 # ---------------------------------------------------------------- common
@@ -195,6 +195,7 @@ class Job(BaseModel):
     text: Optional[str] = None
     files: list[JobFile] = []
     scope_id: str = "default"  # pseudonym scope; set by the agent from policy
+    conversation_id: Optional[str] = None  # from the site's URL; "new:<uuid>" before the site assigns one
     created_at: datetime
 
 
@@ -284,7 +285,9 @@ class Policy(BaseModel):
     amount_buckets: list[AmountBucket] = []
     injection_min_confidence: float = 0.7
     strip_hidden_content: bool = True
-    pseudonym_scope: Literal["device", "job"] = "device"
+    # conversation: same value -> same token within one AI chat, a new chat starts over
+    pseudonym_scope: Literal["device", "conversation", "job"] = "conversation"
+    mapping_retention_days: int = Field(default=7, ge=1)   # conversation/job mappings unused this long are deleted
     sites: list[SiteRule]
     scan_timeout_seconds: int = 90
     max_file_mb: int = 25

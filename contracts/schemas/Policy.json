@@ -193,13 +193,20 @@
       "type": "boolean"
     },
     "pseudonym_scope": {
-      "default": "device",
+      "default": "conversation",
       "enum": [
         "device",
+        "conversation",
         "job"
       ],
       "title": "Pseudonym Scope",
       "type": "string"
+    },
+    "mapping_retention_days": {
+      "default": 7,
+      "minimum": 1,
+      "title": "Mapping Retention Days",
+      "type": "integer"
     },
     "sites": {
       "items": {
