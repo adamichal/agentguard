@@ -4,7 +4,7 @@ May's worker window can call open_restore_window() or reuse RestoreApi as its js
 Stand-alone, for the demo and for manual testing:
 
     python -m engine.vault.panel                       # default vault, pseudonym_scope="device"
-    python -m engine.vault.panel --db C:\\path\\vault.db --job       # scope chosen from the text
+    python -m engine.vault.panel --db C:\\path\\vault.db --auto      # scope chosen from the text
 
 pywebview is imported only here, so the engine and the tests do not need it.
 """
@@ -14,7 +14,8 @@ import argparse
 import os
 from pathlib import Path
 
-from .encrypted import DEVICE_SCOPE, EncryptedVault
+from .encrypted import EncryptedVault
+from .scopes import DEVICE_SCOPE
 from .restore_api import RestoreApi
 
 PANEL_HTML = Path(__file__).resolve().parent / "restore_panel" / "index.html"
@@ -41,11 +42,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--db", type=Path, default=default_db_path())
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--scope", default=DEVICE_SCOPE, help='scope id (default: "device")')
-    scope.add_argument("--job", action="store_true", help='pseudonym_scope="job": pick the job from the text')
+    scope.add_argument("--auto", "--job", dest="auto", action="store_true",
+                       help='pseudonym_scope "conversation"/"job": pick the scope from the text')
+    p.add_argument("--retention-days", type=float, default=None,
+                   help="forget conversation/job mappings unused for this many days")
     p.add_argument("--insecure-key", action="store_true", help="plain key file (non-Windows development only)")
     args = p.parse_args(argv)
-    with EncryptedVault(args.db, allow_insecure=args.insecure_key) as vault:
-        open_restore_window(RestoreApi(vault, None if args.job else args.scope))
+    with EncryptedVault(args.db, allow_insecure=args.insecure_key, retention_days=args.retention_days) as vault:
+        open_restore_window(RestoreApi(vault, None if args.auto else args.scope))
     return 0
 
 
