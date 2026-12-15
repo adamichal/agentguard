@@ -1,0 +1,232 @@
+"""Real Word adapter: extract (parts, locations, hidden content, coverage) and apply."""
+from __future__ import annotations
+
+import zipfile
+from pathlib import Path
+
+import docx
+import pytest
+
+from agentguard_contracts import EditOp, EditPlan, ExtractResult
+from engine.adapters.docx import DocxAdapter
+
+from .builders import (FOOTNOTES_CT, FOOTNOTES_RT, FOOTNOTES_XML, TEXTBOX_RUN, add_raw_paragraph,
+                       add_zip_part, basic_doc, run_xml, save)
+
+
+@pytest.fixture
+def adapter():
+    return DocxAdapter()
+
+
+@pytest.fixture
+def basic(tmp_path, adapter):
+    path = save(basic_doc(), tmp_path / "basic.docx")
+    return path, adapter.extract(path, "f1")
+
+
+def by_text(ex: ExtractResult, text: str):
+    return next(s for s in ex.segments if s.text == text)
+
+
+def op(seg, value: str, replacement: str, op_id: str = None, action="pseudonymize") -> EditOp:
+    i = seg.text.index(value)
+    return EditOp(op_id=op_id or f"op-{seg.segment_id}-{i}", finding_ids=[], segment_id=seg.segment_id,
+                  start=i, end=i + len(value), action=action, replacement=replacement,
+                  reversible=action == "pseudonymize")
+
+
+# ---------------------------------------------------------------- extract
+def test_output_is_valid_contract_data(basic):
+    _, ex = basic
+    assert ExtractResult.model_validate_json(ex.model_dump_json()) == ex
+    assert [s.segment_id for s in ex.segments] == [f"f1:{n}" for n in range(len(ex.segments))]
+    assert all(s.text.strip() for s in ex.segments)                 # empty paragraphs skipped
+
+
+def test_header_body_footer_order_and_parts(basic):
+    _, ex = basic
+    parts = [s.location.part for s in ex.segments if not s.hidden]
+    assert parts[0] == "header" and parts[-1] == "footer"
+    assert by_text(ex, "הסכם בין ישראל ישראלי, ת\"ז 123456782.").location.paragraph == 1
+
+
+def test_table_locations_follow_the_grid(basic):
+    _, ex = basic
+    assert by_text(ex, "מוזג").location.table == (0, 0, 0)
+    assert by_text(ex, "שמאל").location.table == (0, 0, 2)          # after a 2-column merged cell
+    assert by_text(ex, "050-1234567").location.table == (0, 1, 2)
+    assert by_text(ex, "פנימי").location.table == (0, 1, 1)         # nested table: outer cell
+
+
+def test_hidden_runs_become_their_own_segments(basic):
+    _, ex = basic
+    assert by_text(ex, "גלוי  עוד גלוי ").hidden is False
+    assert by_text(ex, "סוד לבן").hidden_reason == "white_text"
+    assert by_text(ex, "זעיר").hidden_reason == "tiny_font"
+    assert by_text(ex, "נעלם").hidden_reason == "vanish_property"
+
+
+def test_metadata_values(basic):
+    _, ex = basic
+    meta = {s.text for s in ex.segments if s.location.part == "metadata"}
+    assert {"Dana Levi", "הסכם – ישראל ישראלי"} <= meta
+    assert all(s.hidden_reason == "metadata" for s in ex.segments if s.location.part == "metadata")
+
+
+def test_white_text_on_dark_shading_is_visible(tmp_path, adapter):
+    d = docx.Document()
+    add_raw_paragraph(d, run_xml("לבן על שחור", '<w:color w:val="FFFFFF"/><w:shd w:val="clear" w:fill="000000"/>'))
+    ex = adapter.extract(save(d, tmp_path / "x.docx"), "f")
+    assert by_text(ex, "לבן על שחור").hidden is False
+
+
+def test_hidden_through_a_character_style(tmp_path, adapter):
+    d = docx.Document()
+    from docx.enum.style import WD_STYLE_TYPE
+    st = d.styles.add_style("Secret", WD_STYLE_TYPE.CHARACTER)
+    st.font.hidden = True
+    d.add_paragraph().add_run("מוסתר בסגנון", style="Secret")
+    ex = adapter.extract(save(d, tmp_path / "x.docx"), "f")
+    assert by_text(ex, "מוסתר בסגנון").hidden_reason == "vanish_property"
+
+
+def test_comments_are_hidden_with_their_author(tmp_path, adapter):
+    d = docx.Document()
+    p = d.add_paragraph("טקסט עם הערה")
+    d.add_comment(p.runs, text="לבדוק מול ישראל", author="Dana Levi", initials="DL")
+    ex = adapter.extract(save(d, tmp_path / "c.docx"), "f")
+    comments = [s for s in ex.segments if s.location.part == "comment"]
+    assert {s.text for s in comments} == {"Dana Levi", "לבדוק מול ישראל"}
+    assert all(s.hidden_reason == "comment" for s in comments)
+
+
+def test_footnotes(tmp_path, adapter):
+    path = save(docx.Document(), tmp_path / "fn.docx")
+    add_zip_part(path, "word/footnotes.xml", FOOTNOTES_XML, FOOTNOTES_CT, FOOTNOTES_RT, "rId900")
+    ex = adapter.extract(path, "f")
+    fn = [s for s in ex.segments if s.location.part == "footnote"]
+    assert [s.text for s in fn] == ["מקור: ישראל ישראלי"]           # separator skipped
+
+
+def test_textbox_is_read_once(tmp_path, adapter):
+    d = docx.Document()
+    add_raw_paragraph(d, TEXTBOX_RUN)
+    ex = adapter.extract(save(d, tmp_path / "tb.docx"), "f")
+    assert [s.text for s in ex.segments if s.location.part == "textbox"] == ["תיבה: ישראל ישראלי"]
+
+
+def test_image_hyperlink_and_tracked_deletion_make_coverage_partial(tmp_path, adapter):
+    d = docx.Document()
+    d.add_paragraph("נקי")
+    assert adapter.extract(save(d, tmp_path / "a.docx"), "f").coverage.status == "full"
+    add_raw_paragraph(d, '<w:del w:id="1" w:author="x"><w:r><w:delText>מחוק</w:delText></w:r></w:del>')
+    ex = adapter.extract(save(d, tmp_path / "b.docx"), "f")
+    assert ex.coverage.status == "partial"
+    assert ex.coverage.uncovered[0].reason == "unsupported_part"
+    assert all("מחוק" not in s.text for s in ex.segments)
+
+
+def test_corrupt_and_encrypted_files(tmp_path, adapter):
+    bad = tmp_path / "bad.docx"; bad.write_bytes(b"not a zip")
+    assert adapter.extract(bad, "f").error.code == "corrupt_file"
+    enc = tmp_path / "enc.docx"
+    enc.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 600 + "EncryptedPackage".encode("utf-16-le"))
+    ex = adapter.extract(enc, "f")
+    assert ex.error.code == "encrypted_file" and ex.coverage.status == "none"
+
+
+# ---------------------------------------------------------------- apply
+def test_apply_replaces_split_value_and_keeps_formatting(basic, adapter, tmp_path):
+    path, ex = basic
+    seg = by_text(ex, "הסכם בין ישראל ישראלי, ת\"ז 123456782.")
+    plan = EditPlan(file_id="f1", ops=[op(seg, "ישראל ישראלי", "PERSON_001", "a"),
+                                       op(seg, "123456782", "ID_001", "b")], strip_hidden=False)
+    res = adapter.apply(path, ex, plan, tmp_path / "out" / "clean.docx")
+    assert res.applied_op_ids == ["a", "b"] and not res.failed_op_ids
+    out = docx.Document(res.output_path)
+    p = out.paragraphs[1]
+    assert p.text == "הסכם בין PERSON_001, ת\"ז ID_001."
+    assert next(r for r in p.runs if "PERSON_001" in r.text).bold is True
+
+
+def test_residue_check_catches_a_value_left_elsewhere(tmp_path, adapter):
+    d = docx.Document()
+    d.add_paragraph("השוכר: ישראל ישראלי")
+    d.add_table(rows=1, cols=1).cell(0, 0).text = "ישראל ישראלי"
+    path = save(d, tmp_path / "in.docx")
+    ex = adapter.extract(path, "f1")
+    body = by_text(ex, "השוכר: ישראל ישראלי")
+    res = adapter.apply(path, ex, EditPlan(file_id="f1", ops=[op(body, "ישראל ישראלי", "PERSON_001", "a")]),
+                        tmp_path / "clean.docx")
+    assert res.applied_op_ids == ["a"] and not res.residue_check_passed
+    assert [(r.op_id, r.found_in.table) for r in res.residues] == [("a", (0, 0, 0))]
+
+
+def test_strip_hidden_removes_hidden_runs_comments_metadata_and_thumbnail(tmp_path, adapter):
+    d = basic_doc()
+    p = d.add_paragraph("טקסט עם הערה")
+    d.add_comment(p.runs, text="לבדוק מול ישראל", author="Dana Levi", initials="DL")
+    path = save(d, tmp_path / "in.docx")
+    assert "docProps/thumbnail.jpeg" in zipfile.ZipFile(path).namelist()   # python-docx template has one
+    ex = adapter.extract(path, "f1")
+    res = adapter.apply(path, ex, EditPlan(file_id="f1", ops=[]), tmp_path / "clean.docx")
+    assert res.hidden_removed == sum(s.hidden for s in ex.segments)
+    assert res.residue_check_passed, res.residues
+    clean = adapter.extract(Path(res.output_path), "f1")
+    assert not any(s.hidden for s in clean.segments)
+    text = "\n".join(s.text for s in clean.segments)
+    for gone in ("סוד לבן", "זעיר", "נעלם", "Dana Levi", "לבדוק מול ישראל"):
+        assert gone not in text
+    names = zipfile.ZipFile(res.output_path).namelist()
+    assert not any("thumbnail" in n for n in names)
+    assert b"commentReference" not in zipfile.ZipFile(res.output_path).read("word/document.xml")
+
+
+def test_ops_on_hidden_text_when_not_stripping(basic, adapter, tmp_path):
+    path, ex = basic
+    seg = by_text(ex, "סוד לבן")
+    res = adapter.apply(path, ex, EditPlan(file_id="f1", ops=[op(seg, "סוד", "X", "h")], strip_hidden=False),
+                        tmp_path / "clean.docx")
+    assert res.applied_op_ids == ["h"] and res.hidden_removed == 0
+    assert "X לבן" in {s.text for s in adapter.extract(Path(res.output_path), "f1").segments}
+
+
+def test_metadata_op_changes_the_property(basic, adapter, tmp_path):
+    path, ex = basic
+    seg = by_text(ex, "Dana Levi")
+    res = adapter.apply(path, ex, EditPlan(file_id="f1", ops=[op(seg, "Dana Levi", "PERSON_002", "m")],
+                                           strip_hidden=False), tmp_path / "clean.docx")
+    assert docx.Document(res.output_path).core_properties.author == "PERSON_002"
+
+
+def test_footnote_and_textbox_are_edited(tmp_path, adapter):
+    d = docx.Document()
+    add_raw_paragraph(d, TEXTBOX_RUN)
+    path = save(d, tmp_path / "in.docx")
+    add_zip_part(path, "word/footnotes.xml", FOOTNOTES_XML, FOOTNOTES_CT, FOOTNOTES_RT, "rId900")
+    ex = adapter.extract(path, "f")
+    ops_ = [op(s, "ישראל ישראלי", "PERSON_001", f"o{i}") for i, s in enumerate(ex.segments)
+            if "ישראל ישראלי" in s.text]
+    assert len(ops_) == 2
+    res = adapter.apply(path, ex, EditPlan(file_id="f", ops=ops_), tmp_path / "clean.docx")
+    assert res.residue_check_passed and len(res.applied_op_ids) == 2
+    raw = b"".join(zipfile.ZipFile(res.output_path).read(n) for n in ("word/document.xml", "word/footnotes.xml"))
+    assert "ישראל ישראלי".encode() not in raw                     # VML fallback copy is gone too
+
+
+def test_bad_plan_ops_fail_without_stopping_the_rest(basic, adapter, tmp_path):
+    path, ex = basic
+    seg = by_text(ex, "050-1234567")
+    good = op(seg, "050-1234567", "PHONE_001", "good")
+    overlap = good.model_copy(update={"op_id": "overlap", "start": 2})
+    unknown = good.model_copy(update={"op_id": "unknown", "segment_id": "f1:999"})
+    res = adapter.apply(path, ex, EditPlan(file_id="f1", ops=[good, overlap, unknown]), tmp_path / "c.docx")
+    assert res.applied_op_ids == ["good"] and set(res.failed_op_ids) == {"overlap", "unknown"}
+
+
+def test_apply_refuses_a_file_that_changed_since_extract(basic, adapter, tmp_path):
+    path, ex = basic
+    other = save(docx.Document(), tmp_path / "other.docx")
+    res = adapter.apply(other, ex, EditPlan(file_id="f1", ops=[]), tmp_path / "c.docx")
+    assert res.error.code == "bad_request" and not res.residue_check_passed
