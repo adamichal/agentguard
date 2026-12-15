@@ -7,7 +7,7 @@
 | `engine/adapters/doccommon/ops.py` | בדיקת EditPlan, החלה על מקטעים, הסרת מוסתר, בדיקת שאריות. משותף לדמה ולמתאמים | ✓ |
 | `engine/vault/memory.py` | `InMemoryVault`: טוקן עקבי, נרמול (רווחים, אותיות, גרשיים, ניקוד), הפרדת scope, שחזור עם תחיליות עבריות | 17.12 ✓ |
 | `engine/vault/restore_api.py` + `restore_panel/index.html` | החלונית: `window.pywebview.api.restore(text)`; בדפדפן רגיל רצה מול פונקציית דמה | שלד ✓ |
-| `engine/adapters/docx/` | מתאם Word | 16–19.12 |
+| `engine/adapters/docx/` | מתאם Word אמיתי: גוף, טבלאות (כולל מקוננות), כותרות, הערות, הערות שוליים, תיבות טקסט, metadata, תוכן מוסתר (לבן/זעיר/vanish), שמירת עיצוב, בדיקת שאריות. `python -m engine.adapters.docx extract FILE` | ✓ |
 | `engine/adapters/pdf/` | מתאם PDF (PyMuPDF, `apply_redactions`) | 18–20.12 |
 | `engine/vault/` (SQLite + DPAPI) | כספת מוצפנת | 21.12 |
 
