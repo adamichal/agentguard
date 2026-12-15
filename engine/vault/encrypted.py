@@ -11,8 +11,10 @@ Same behaviour as InMemoryVault (same normalize, prefixes and restore), plus:
 - a wrong key is detected on open (VaultKeyError), not by garbage on restore;
 - several processes may share the file: token numbers are taken inside BEGIN IMMEDIATE.
 
-Extra over the protocol: restore_auto() for pseudonym_scope="job" when only text is known
-(CONTRACT_NOTES item 2), purge() and delete_scope() for retention.
+Extra over the protocol: restore_auto() when only text is known (CONTRACT_NOTES item 2),
+rebind_scope() for a new chat that gets its real id after the first message, and retention:
+with retention_days set, mappings of conversation/job scopes not used for that many days are
+deleted every time the vault opens (the device scope is kept: it is meant to last).
 """
 from __future__ import annotations
 
@@ -32,10 +34,12 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from agentguard_contracts import Category, RestoreResult
 
 from .keys import KeyStore, VaultKeyError, default_key_store
-from .memory import _RESTORE_RE, normalize, prefix_for, restore_text
+from .memory import _RESTORE_RE, TOKEN_PREFIX, normalize, prefix_for, restore_text
+from .scopes import DEVICE_SCOPE
+
+_CATEGORY_OF_PREFIX = {p: c for c, p in TOKEN_PREFIX.items()}
 
 SCHEMA_VERSION = 1
-DEVICE_SCOPE = "device"            # pseudonym_scope="device": one scope for the whole computer
 _CHECK = b"agentguard-vault-key-check"
 
 _SCHEMA = """
@@ -67,7 +71,8 @@ class VaultCorruptError(Exception):
 class EncryptedVault:
     """Implements agentguard_contracts.interfaces.Vault."""
 
-    def __init__(self, db_path: Path, key_store: KeyStore | None = None, allow_insecure: bool = False):
+    def __init__(self, db_path: Path, key_store: KeyStore | None = None, allow_insecure: bool = False,
+                 retention_days: float | None = None):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         if key_store is None:
@@ -86,6 +91,9 @@ class EncryptedVault:
         self._db.execute("PRAGMA secure_delete = ON")   # deleted values are overwritten, not left in free pages
         self._db.executescript(_SCHEMA)
         self._check_key()
+        self.purged_on_open = 0
+        if retention_days is not None:
+            self.purged_on_open = self.purge(retention_days, keep_scopes=(DEVICE_SCOPE,))
 
     # ---------------------------------------------------------------- setup
     def _check_key(self) -> None:
@@ -197,6 +205,32 @@ class EncryptedVault:
             return restore_text(text, lambda t: None), None
         best = next((r for r in rows if r[1] == len(tokens)), None) or max(rows, key=lambda r: r[1])
         return self.restore(text, best[0]), best[0]
+
+    def rebind_scope(self, old_scope: str, new_scope: str) -> int:
+        """Move every mapping of old_scope to new_scope (a new chat that just got its real id).
+
+        Values are re-sealed and lookups recomputed, because both are bound to the scope.
+        If new_scope already has mappings the two cannot be merged without renumbering tokens
+        that were already sent, so that is refused.
+        """
+        if old_scope == new_scope:
+            return 0
+        with self._tx():
+            if self._db.execute("SELECT 1 FROM mapping WHERE scope = ? LIMIT 1", (new_scope,)).fetchone():
+                raise ValueError(f"scope {new_scope!r} already has mappings")
+            rows = self._db.execute("SELECT token, nonce, value FROM mapping WHERE scope = ?",
+                                    (old_scope,)).fetchall()
+            for token, nonce, sealed in rows:
+                value = self._decrypt(old_scope, token, nonce, sealed)
+                category = _CATEGORY_OF_PREFIX[token.rsplit("_", 1)[0]]
+                new_nonce = os.urandom(12)
+                self._db.execute(
+                    "UPDATE mapping SET scope = ?, lookup = ?, nonce = ?, value = ? WHERE scope = ? AND token = ?",
+                    (new_scope, self._lookup(new_scope, category, normalize(value, category)), new_nonce,
+                     self._aead.encrypt(new_nonce, value.encode("utf-8"), self._aad(new_scope, token)),
+                     old_scope, token))
+            self._db.execute("UPDATE counter SET scope = ? WHERE scope = ?", (new_scope, old_scope))
+        return len(rows)
 
     def scopes(self) -> list[str]:
         with self._lock:

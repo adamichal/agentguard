@@ -10,6 +10,7 @@
 | `engine/adapters/docx/` | מתאם Word אמיתי: גוף, טבלאות (כולל מקוננות), כותרות, הערות, הערות שוליים, תיבות טקסט, metadata, תוכן מוסתר (לבן/זעיר/vanish), שמירת עיצוב, בדיקת שאריות. `python -m engine.adapters.docx extract FILE` | ✓ |
 | `engine/adapters/pdf/` | מתאם PDF אמיתי (PyMuPDF): סדר קריאה נכון לעברית (bidi לפי מיקום), מקטע לבלוק, טקסט מוסתר (לבן, זעיר, שקוף, מחוץ לעמוד, מכוסה בריבוע), הערות, סימניות, metadata, תמונה בלי OCR = partial. השחרה אמיתית (`apply_redactions`) + טוקן במקום, בדיקת collateral ושאריות. `python -m engine.adapters.pdf extract FILE` | ✓ |
 | `engine/vault/encrypted.py` + `keys.py` | `EncryptedVault`: SQLite, כל ערך מוצפן AES-256-GCM, חיפוש לפי HMAC (בלי ערך גלוי בקובץ), מפתח ב-DPAPI, זיהוי מפתח שגוי ושינוי בקובץ, כמה תהליכים על אותו קובץ, `restore_auto` למצב job, `purge`/`delete_scope` | ✓ |
+| `engine/vault/scopes.py` | `scope_for`: מיפוי לפי `device` / `conversation` (hash של app + מזהה שיחה) / `job`. `EncryptedVault(retention_days=N)` מוחק שיחות שלא נגעו בהן N ימים בכל פתיחה; `rebind_scope` לשיחה חדשה שקיבלה מזהה | ✓ |
 
 ```
 pip install -e contracts
