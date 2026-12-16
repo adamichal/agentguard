@@ -116,7 +116,20 @@ Status: typed text **feasible** in Claude Desktop and in the new ChatGPT app; Ch
 | Attach: Explorer copy + Ctrl+V | **Seen.** File list on the clipboard (extension, size) and Ctrl+V with `chatgpt.exe` in front. |
 | Attach: drag from Explorer | **Seen only heuristically** (press in `explorer.exe`, release over `chatgpt.exe`); cannot be stopped. |
 | Typed text (hold Enter, read, replace, send) | **Works** (May's run, 11:21): `my id is 123456782` → 18 chars read, 9 changed, pasted back, Enter re-sent in 0.32 s. Enter in other apps (terminal) was ignored. What the app displayed was not pasted back into the log, so receipt is confirmed by the full cycle log only. |
-| ChatGPT Classic (`ChatGPT Classic.exe`, package OpenAI.ChatGPT-Desktop) | Installed, **not probed yet.** It is the plain chat app, so it may be the one C2's employees use. |
+| ChatGPT Classic (`ChatGPT Classic.exe`, package OpenAI.ChatGPT-Desktop) | See the Classic section below. It is the plain chat app, so it may be the one C2's employees use. |
 
 Both OpenAI apps come from the official Store listings (IDs 9PLM9XGG6VKS and 9NT1R1C2HH7J, per OpenAI's own docs); the first is the new
 coding-oriented app, the second is the classic chat app.
+
+## ChatGPT Classic (`chatgpt classic.exe`), 16.12.2026
+
+| Check | Result |
+|---|---|
+| Framework / UI Automation | Electron (`Chrome_WidgetWin_1`); only the outer window and an empty `RootWebArea` (14 controls); no input box. Same as the other two apps. |
+| Attach: file dialog | **Seen** (`#32770` owned by the app; File-name box readable, bare name again). |
+| Attach: Explorer copy + Ctrl+V | **Seen** (file list on clipboard; Ctrl+V in `chatgpt classic.exe`). |
+| Attach: drag from Explorer | **Seen only heuristically**; cannot be stopped. |
+| Typed text | **Run by May, output not yet pasted back.** Treat as untested until the log is in. |
+
+Pattern across all three apps: identical behaviour, so one capture implementation with a list of target executables
+(`claude.exe`, `chatgpt.exe`, `chatgpt classic.exe`, all with window class `Chrome_WidgetWin_1`) should serve them.
