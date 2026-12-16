@@ -50,14 +50,18 @@ class NullReporter:
 
 class AgentService:
     def __init__(self, engine: Engine, policies: PolicyStore, worker: Worker, reporter: EventReporter,
-                 work_dir: Path, device_id: str, employee_id: str, allow_drop_web: bool = False):
+                 work_dir: Path, device_id: str, employee_id: str, allow_drop_web: bool = False,
+                 clean_dir: Path | None = None):
         self.engine, self.policies, self.worker, self.reporter = engine, policies, worker, reporter
         self.work_dir = Path(work_dir)
         self.device_id, self.employee_id = device_id, employee_id
         self.allow_drop_web = allow_drop_web     # the current extension contract cannot express a dropped file
         self.queues = ChannelQueues()
-        self._pending: dict[str, tuple[Path, float]] = {}      # desktop job_id -> (job_dir, created)
-        self._pending_lock = threading.Lock()
+        # Clean copies of desktop files live here, NOT in work_dir: Claude/ChatGPT attach files by path and
+        # the same file is reused across chats, so the clean copy must outlive the job. They only contain
+        # pseudonyms. Purged after policy.mapping_retention_days (default 7), the same time the vault keeps
+        # the token mappings. Originals and scan copies are still deleted at once.
+        self.clean_dir = Path(clean_dir) if clean_dir else self.work_dir.parent / "clean"
 
     # ------------------------------------------------------------------ entry point
     def handle(self, message: dict) -> dict:
@@ -161,13 +165,13 @@ class AgentService:
             return P.error(req.req_id, "internal", f"{type(exc).__name__} in the agent").model_dump()
 
     def _process_desktop(self, req: D.DesktopScan):
-        self._sweep_pending()
+        self.purge_expired_clean_copies()
         policy = self.policies.current()
         job_id = str(uuid.uuid4())
         job_dir = self.work_dir / job_id
-        keep = False
         try:
             files: list[JobFile] = []
+            sources: dict[str, str] = {}
             for f in req.files:
                 src = Path(f.path)
                 if not src.is_file():
@@ -177,12 +181,12 @@ class AgentService:
                 dst = job_dir / "in" / file_id / safe                 # the original is never touched
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src, dst)
+                sources[file_id] = str(src)
                 files.append(JobFile(file_id=file_id, name=src.name,
                                      file_type=_SUFFIX_TYPES.get(src.suffix.lower(), FileType.TEXT),
                                      size=dst.stat().st_size, path=str(dst)))
-            app = req.app
-            scope = scope_for(policy.pseudonym_scope, app=app, conversation_id=None, job_id=job_id)
-            job = Job(job_id=job_id, channel="desktop", app=app, text=req.text or None, files=files,
+            scope = scope_for(policy.pseudonym_scope, app=req.app, conversation_id=None, job_id=job_id)
+            job = Job(job_id=job_id, channel="desktop", app=req.app, text=req.text or None, files=files,
                       scope_id=scope, created_at=datetime.now(timezone.utc))
             result = self._run_job(job, policy, allow_drop=True)
             if result.status == "error":
@@ -190,40 +194,42 @@ class AgentService:
                 return P.error(req.req_id, err.code, err.message)
             if result.status == "cancelled":
                 return D.DesktopScanResponse(req_id=req.req_id, decision="cancel", job_id=job_id)
-            keep = bool(result.files)                                 # clean copies live until the ack
-            if keep:
-                with self._pending_lock:
-                    self._pending[job_id] = (job_dir, time.time())
-            return D.DesktopScanResponse(
-                req_id=req.req_id, decision="release", text=result.text,
-                files=[D.DesktopFile(path=o.path) for o in result.files], job_id=job_id)
+            out_files: list[D.DesktopFile] = []
+            for o in result.files:
+                if o.file_id in sources and Path(o.path).is_relative_to(job_dir / "in"):
+                    out_files.append(D.DesktopFile(path=sources[o.file_id]))        # employee chose "original"
+                else:
+                    dest = self.clean_dir / job_id / o.file_id / Path(o.path).name
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(o.path, dest)
+                    out_files.append(D.DesktopFile(path=str(dest)))
+            return D.DesktopScanResponse(req_id=req.req_id, decision="release", text=result.text,
+                                         files=out_files, job_id=job_id)
         except Exception as exc:  # noqa: BLE001
             return P.error(req.req_id, "internal", f"{type(exc).__name__} in the agent")
         finally:
-            if not keep:
-                self.engine.cleanup(job_id)
-                shutil.rmtree(job_dir, ignore_errors=True)
-
-    def _desktop_ack(self, message: dict) -> None:
-        try:
-            ack = D.DesktopAck.model_validate(message)
-        except ValidationError:
-            return
-        with self._pending_lock:
-            entry = self._pending.pop(ack.job_id, None)
-        if entry:
-            self.engine.cleanup(ack.job_id)
-            shutil.rmtree(entry[0], ignore_errors=True)
-
-    def _sweep_pending(self, max_age: float = 600.0) -> None:
-        """Clean copies the capture never acknowledged are deleted after 10 minutes."""
-        now = time.time()
-        with self._pending_lock:
-            stale = [j for j, (_, t) in self._pending.items() if now - t > max_age]
-            entries = [(j, self._pending.pop(j)) for j in stale]
-        for job_id, (job_dir, _) in entries:
             self.engine.cleanup(job_id)
             shutil.rmtree(job_dir, ignore_errors=True)
+
+    def _desktop_ack(self, message: dict) -> None:
+        """Kept for the capture's benefit; clean copies are retained on purpose (see clean_dir)."""
+        return None
+
+    def purge_expired_clean_copies(self) -> int:
+        """Delete clean copies older than the retention. Returns how many job folders were removed."""
+        days = getattr(self.policies.current(), "mapping_retention_days", 7)
+        limit = time.time() - days * 86400
+        removed = 0
+        if not self.clean_dir.is_dir():
+            return 0
+        for job in self.clean_dir.iterdir():
+            try:
+                if job.is_dir() and job.stat().st_mtime < limit:
+                    shutil.rmtree(job, ignore_errors=True)
+                    removed += 1
+            except OSError:
+                continue
+        return removed
 
     def _desktop_unresolved(self, message: dict) -> dict:
         """The capture could not scan (box unreadable, agent timeout...) and the employee chose; log it."""

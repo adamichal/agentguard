@@ -30,7 +30,7 @@ def test_clean_desktop_text_passes_without_window(tmp_path, engine):
     assert out["decision"] == "release" and out["text"] == "שלום עולם" and rep.events == []
 
 
-def test_desktop_file_clean_copy_kept_until_ack_and_original_untouched(tmp_path, engine):
+def test_desktop_clean_copy_outlives_the_job_and_original_is_untouched(tmp_path, engine):
     src = tmp_path / "מסמך סודי.txt"
     src.write_text(f"ת\"ז {VALID_ID}", encoding="utf-8")
     svc, _ = make_service(tmp_path, engine)
@@ -38,21 +38,43 @@ def test_desktop_file_clean_copy_kept_until_ack_and_original_untouched(tmp_path,
     assert out["decision"] == "release" and len(out["files"]) == 1
     clean = out["files"][0]["path"]
     assert os.path.isfile(clean) and VALID_ID not in open(clean, encoding="utf-8").read()
+    assert str(svc.clean_dir) in clean                                    # kept in its own folder, not in work/
     assert src.read_text(encoding="utf-8") == f"ת\"ז {VALID_ID}"            # the user's file is not modified
-    assert svc.handle({"v": 1, "type": "desktop_ack", "job_id": out["job_id"]})["type"] == "desktop_ack_ok"
-    assert not os.path.exists(clean) and os.listdir(tmp_path / "work") == []
+    svc.handle({"v": 1, "type": "desktop_ack", "job_id": out["job_id"]})
+    assert os.path.isfile(clean)                                         # an ack no longer deletes it
+    assert os.listdir(tmp_path / "work") == []                           # scan copies are gone at once
 
 
-def test_unacknowledged_copies_are_swept(tmp_path, engine):
+def test_clean_copies_are_purged_after_the_retention(tmp_path, engine):
     src = tmp_path / "a.txt"
     src.write_text(VALID_ID, encoding="utf-8")
     svc, _ = make_service(tmp_path, engine)
     out = svc.handle(scan(files=[src]))
     clean = out["files"][0]["path"]
-    job_id = out["job_id"]
-    svc._pending[job_id] = (svc._pending[job_id][0], time.time() - 700)
-    svc._sweep_pending()
-    assert not os.path.exists(clean)
+    job_folder = svc.clean_dir / out["job_id"]
+    old = time.time() - 8 * 86400
+    os.utime(job_folder, (old, old))
+    assert svc.purge_expired_clean_copies() == 1 and not os.path.exists(clean)
+
+
+def test_recent_clean_copies_are_not_purged(tmp_path, engine):
+    src = tmp_path / "a.txt"
+    src.write_text(VALID_ID, encoding="utf-8")
+    svc, _ = make_service(tmp_path, engine)
+    out = svc.handle(scan(files=[src]))
+    assert svc.purge_expired_clean_copies() == 0 and os.path.isfile(out["files"][0]["path"])
+
+
+def test_original_choice_returns_the_users_own_path_not_a_deleted_copy(tmp_path, engine):
+    src = tmp_path / "a.txt"
+    src.write_text(VALID_ID, encoding="utf-8")
+
+    def original(job, sc):
+        return WorkerDecision(job_id=job.job_id, action="approve", decided_at=datetime.now(timezone.utc),
+                              items=[ItemDecision(item_id=sc.items[0].item_id, action="original")])
+    svc, _ = make_service(tmp_path, engine, Scripted(original))
+    out = svc.handle(scan(files=[src]))
+    assert out["files"][0]["path"] == str(src) and os.path.isfile(out["files"][0]["path"])
 
 
 def test_desktop_cancel_and_drop_are_allowed(tmp_path, engine):
