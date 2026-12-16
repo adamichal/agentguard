@@ -6,18 +6,17 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 from typing import Callable
 
-_ROOT = str(Path(__file__).resolve().parents[2])          # our own code: run from the repo root
+from agent.pipeline.procs import module_cmd, module_cwd
 
 
 class CaptureSupervisor:
     def __init__(self, cmd: list[str] | None = None, on_status: Callable[[str], None] | None = None,
-                 backoff: tuple[float, float] = (1.0, 30.0), stable_after: float = 60.0, cwd: str = _ROOT):
-        self.cmd = cmd or [sys.executable, "-m", "agent.desktop.capture"]
+                 backoff: tuple[float, float] = (1.0, 30.0), stable_after: float = 60.0, cwd: str | None = None):
+        self.cmd = cmd or module_cmd("agent.desktop.capture")
         self.on_status = on_status or (lambda s: None)
-        self.backoff, self.stable_after, self.cwd = backoff, stable_after, cwd
+        self.backoff, self.stable_after, self.cwd = backoff, stable_after, cwd or module_cwd()
         self.status = "down"
         self.restarts = 0
         self._stop = threading.Event()

@@ -57,11 +57,17 @@ class AgentService:
         self.device_id, self.employee_id = device_id, employee_id
         self.allow_drop_web = allow_drop_web     # the current extension contract cannot express a dropped file
         self.queues = ChannelQueues()
+        self.progress: tuple[int, int] | None = None            # (done, total) of the scan in progress, for the tray
+        if hasattr(self.engine, "progress_callback"):
+            self.engine.progress_callback = self._set_progress
         # Clean copies of desktop files live here, NOT in work_dir: Claude/ChatGPT attach files by path and
         # the same file is reused across chats, so the clean copy must outlive the job. They only contain
         # pseudonyms. Purged after policy.mapping_retention_days (default 7), the same time the vault keeps
         # the token mappings. Originals and scan copies are still deleted at once.
         self.clean_dir = Path(clean_dir) if clean_dir else self.work_dir.parent / "clean"
+
+    def _set_progress(self, done: int, total: int) -> None:
+        self.progress = None if done >= total else (done, total)
 
     # ------------------------------------------------------------------ entry point
     def handle(self, message: dict) -> dict:

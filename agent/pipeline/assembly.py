@@ -13,6 +13,7 @@ from pathlib import Path
 from agentguard_contracts import FileType
 
 from . import config
+from .enroll import load_device_token
 from .engine import RealEngine
 from .policy import PolicyStore, http_fetch
 from .reporter import JsonlReporter
@@ -53,7 +54,8 @@ def build_engine(work: Path, use_mock: bool) -> RealEngine:
 def build_service(use_mock: bool = False, headless: bool = False) -> AgentService:
     ident = config.load_identity()
     work = config.work_dir()
-    fetch = http_fetch(ident["server_url"], ident.get("device_token")) if ident.get("server_url") else None
+    fetch = (http_fetch(ident["server_url"], load_device_token(ident))
+             if ident.get("server_url") else None)
     policies = PolicyStore(config.data_dir(), fetch)
     worker = AutoApproveWorker() if headless else SubprocessWorker()
     return AgentService(build_engine(work, use_mock), policies, worker,

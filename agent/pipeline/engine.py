@@ -87,16 +87,28 @@ class RealEngine:
         self.vault = vault
         self.work_dir = Path(work_dir)
         self._state: dict[str, _JobState] = {}
+        self.progress_callback: Callable[[int, int], None] | None = None     # (items done, items total)
+
+    def _progress(self, done: int, total: int) -> None:
+        if self.progress_callback:
+            try:
+                self.progress_callback(done, total)
+            except Exception:  # noqa: BLE001 - progress is cosmetic, never break a scan
+                pass
 
     # ------------------------------------------------------------------ scan
     def scan(self, job: Job, policy: Policy) -> ScanResult:
         deadline = time.monotonic() + policy.scan_timeout_seconds
         state = _JobState()
         items: list[ItemReview] = []
+        total = (1 if job.text else 0) + len(job.files)
+        self._progress(0, total)
         if job.text:
             items.append(self._scan_text(job, policy, state, deadline))
+            self._progress(len(items), total)
         for jf in job.files:
             items.append(self._scan_file(job, jf, policy, state, deadline))
+            self._progress(len(items), total)
         self._state[job.job_id] = state
         needs_review = any(i.findings or i.coverage.status != "full" or i.error for i in items)
         return ScanResult(job_id=job.job_id, items=items, needs_review=needs_review)

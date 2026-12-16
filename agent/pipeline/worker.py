@@ -9,13 +9,11 @@ import json
 import subprocess
 import sys
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Protocol
 
 from agentguard_contracts import Job, Policy, ScanResult, WorkerDecision
 
-
-_ROOT = str(Path(__file__).resolve().parents[2])   # our own code: run from the repo root
+from .procs import module_cmd, module_cwd
 
 
 class Worker(Protocol):
@@ -47,7 +45,7 @@ class SubprocessWorker:
 
     def __init__(self, review_timeout_seconds: int = 600, python: str | None = None):
         self.timeout = review_timeout_seconds
-        self.python = python or sys.executable
+        self.cmd = [python, "-m", "agent.worker_ui"] if python else module_cmd("agent.worker_ui")
         self.last_timed_out = False
 
     def review(self, job, scan, policy, options=None) -> WorkerDecision:
@@ -61,7 +59,7 @@ class SubprocessWorker:
         }
         try:
             proc = subprocess.run(
-                [self.python, "-m", "agent.worker_ui"], input=json.dumps(payload), cwd=_ROOT,
+                self.cmd, input=json.dumps(payload), cwd=module_cwd(),
                 capture_output=True, text=True, encoding="utf-8", timeout=self.timeout)
             decision = WorkerDecision.model_validate_json(proc.stdout)
             if decision.job_id != job.job_id:

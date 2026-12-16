@@ -113,6 +113,26 @@ Decisions I made that you may want to veto:
 - The approval window is a separate process, so a GUI crash can only mean "cancel".
 - Until Shai's reporter exists, events go to `%LOCALAPPDATA%\AgentGuard\events.jsonl` (metadata only).
 
-Not done yet (next, in this order): desktop capture decision (`agent/desktop/DECISION.md`), batch
-progress in the window, restore panel inside the window, tray icon, installer + registry keys,
-enrollment.
+## 5. Update 16.12 (evening): desktop channel, installer pieces, tray
+
+Added since section 4 (all on `may/agent-core`, tests green: `pytest agent tests/contract`):
+- **Desktop capture** (`agent/desktop/`): a supervised process holds Enter in the chat box, Ctrl+V when files are on the
+  clipboard, and Enter / click on Open / double-click in the app's open-file dialog; asks the agent over the same pipe
+  (`desktop_scan`), shows the same approval window, then lets the clean text/file through. Proven live in Claude Desktop,
+  the new ChatGPT app and ChatGPT Classic (typed text), Claude Desktop (file paste, dialog). Details: `agent/desktop/DECISION.md`.
+  Limits: drag-and-drop and sending with the mouse cannot be held (tray warning + `unresolved` event).
+- **Fail-safe prompts**: agent down / timeout / unreadable box / unknown file -> native Hebrew Yes/No box (default No), logged as `unresolved`.
+- **Clean copies are kept 7 days** (see the decision above), originals and scan copies deleted at once.
+- **Enrollment** (`python -m agent enroll --server https://... --code ...`): `POST /api/v1/enroll`, token kept under DPAPI.
+  *Assumed request/response shape is written at the top of `agent/pipeline/enroll.py`: Shai, please confirm.*
+- **Installer pieces** (`agent/installer/`): registry/manifest logic (tested against a fake registry; nothing touched on a real PC),
+  `python -m agent register --extension-id <id> [--dev]` / `unregister`, a PyInstaller spec and an Inno Setup script (both written,
+  **not built yet**). Needs from Shai: the pinned extension id (the `key` field in her `manifest.json`).
+- **Tray** (`agent/tray.py`): green = active, yellow = scanning n of m, red = desktop protection off; menu: restore window
+  (Michal's panel), open data folder, quit.
+- **Progress**: the engine reports items done/total (tray tooltip). The browser protocol has no progress message (see section 2, item 2).
+
+Still open: run the packaged build and the installer on the test machine; live checks of the dialog in the two ChatGPT apps,
+multi-file selection, Save dialogs, Cancel/address bar/folder cases; a window page to enter the enrollment code in the installer;
+restore *inside* the approval window as a tab (today: separate window from the tray); `rebind_scope` for new chats; real
+detector/planner/xlsx from Agam; the five protocol additions from Shai.
