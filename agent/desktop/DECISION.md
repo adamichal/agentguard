@@ -1,4 +1,4 @@
-# Desktop capture: decision (16.12.2026) — Claude Desktop: typed text, file dialog and paste PROVEN or testable; ChatGPT apps not probed yet
+# Desktop capture: decision (16.12.2026) — FINAL for the method; implementation next
 
 Scope: typed text and attached files in the **Claude** and **ChatGPT** Windows apps. No TLS
 decryption, no certificates (hard constraint). Direct drag-and-drop is out of scope.
@@ -104,7 +104,7 @@ Design rule for the real agent: the hold is only "wait for the scan and the empl
 send the original; only `enforcement="block"` removes that option. If scanning fails, the employee sees what was not scanned and decides; the agent
 never releases silently.
 
-Status: typed text **feasible** in Claude Desktop and in the new ChatGPT app; ChatGPT Classic still to test.
+Status: typed text **works** in Claude Desktop, the new ChatGPT app and ChatGPT Classic.
 
 ## New ChatGPT app (package OpenAI.Codex, `chatgpt.exe`), 16.12.2026
 
@@ -129,7 +129,15 @@ coding-oriented app, the second is the classic chat app.
 | Attach: file dialog | **Seen** (`#32770` owned by the app; File-name box readable, bare name again). |
 | Attach: Explorer copy + Ctrl+V | **Seen** (file list on clipboard; Ctrl+V in `chatgpt classic.exe`). |
 | Attach: drag from Explorer | **Seen only heuristically**; cannot be stopped. |
-| Typed text | **Run by May, output not yet pasted back.** Treat as untested until the log is in. |
+| Typed text | **Works** (May's run, 11:27): 21 chars read, 9 changed, pasted back, Enter re-sent in 0.31 s; Enter in the terminal was ignored. |
 
 Pattern across all three apps: identical behaviour, so one capture implementation with a list of target executables
 (`claude.exe`, `chatgpt.exe`, `chatgpt classic.exe`, all with window class `Chrome_WidgetWin_1`) should serve them.
+
+## FINAL DECISION (16.12.2026)
+One capture process, three target apps (`claude.exe`, `chatgpt.exe`, `chatgpt classic.exe`, window class `Chrome_WidgetWin_1`):
+- **Typed text:** global keyboard hook holds Enter, reads the box with Ctrl+A/Ctrl+C, runs the agent's scan and approval window, pastes the result, re-sends Enter. Proven in all three apps (≈0.3 s without the window).
+- **Files, paperclip:** file-dialog interception (`#32770`, File-name Edit id 1148). Seen in all three; writing the clean path is not yet tested.
+- **Files, paste:** hold Ctrl+V, swap `CF_HDROP` to the clean copy, re-send Ctrl+V. Seen in all three; swap not yet tested.
+- **Drag and drop, send by mouse click:** not interceptable. Tray warning + `unresolved` event. Stated as a limit in the demo.
+- **Not used:** UI Automation tree (empty in all three), plugin hooks, open-handle polling.
