@@ -1,0 +1,51 @@
+# Desktop capture: decision (16.12.2026) — PROVISIONAL until the 30-minute probe on a real PC
+
+Scope: typed text and attached files in the **Claude** and **ChatGPT** Windows apps. No TLS
+decryption, no certificates (hard constraint). Direct drag-and-drop is out of scope.
+
+## What is known and what is not
+
+| Claim | Status | Source |
+|---|---|---|
+| ChatGPT Windows app is an Electron (Chromium) wrapper | reported 2024, not re-checked for the current version | [Windows Latest](https://windowslatest.com/2024/10/18/i-tried-the-official-chatgpt-app-for-windows-11-its-just-an-electron-based-chrome-wrapper) |
+| Claude Desktop is Electron; its UI Automation tree is incomplete (unlabeled buttons, input field problems with screen readers, input not focusable in Cowork) | user bug reports, unconfirmed by Anthropic | [claude-code #35257](https://claudeissues.com/issue/35257-accessibility-22-unlabeled-icon-only-buttons-missing-aria-labels-wcag-4-1-2) |
+| Plugin `hooks.json` hooks are silently skipped in Claude Desktop/Cowork on Windows | user bug reports, some closed, status unclear | [claude-code #27398](https://claudeissues.com/issue/27398-bug-cowork-plugin-hooks-from-hooks-hooks-json-never-fire-setting-sources-user-ex) |
+| Windows common file dialog is a standard native control | known Windows behaviour (not tested here) | — |
+| **Nothing below was run against the real apps yet** | | |
+
+## Pluto expert's four spikes (meeting 14.12) mapped to our options
+
+1. *Plugins/hooks on a private account* (his spike 1) → **rejected for now**: the reports above say hooks
+   do not fire in Desktop/Cowork on Windows, and they target the agent mode, not the plain chat box.
+   Re-check only if a release note says otherwise.
+2. *Low-level file monitoring* (spike 2, e.g. ETW file events) → can **detect** that the app opened a
+   sensitive file, cannot cleanly replace it. Not needed if option (b) works.
+3. *High-level: detect the file-selection window and intervene* (spike 3) → **our option (b)**.
+4. *Windows events can block, not only detect / extension for the browser* (spike 4) → the browser part
+   is already Shai's extension.
+
+LLM-as-a-judge (his trick) is excluded by the team: content must not leave the PC.
+
+## Decision
+
+| Need | Method | Why |
+|---|---|---|
+| **Files** | **(b) file-dialog interception.** When the foreground app is Claude/ChatGPT and a common open-file dialog (`#32770`) appears, wait for the chosen path (the "File name" edit control is a standard Win32 control, so UIA/`WM_GETTEXT` is reliable there), scan the file, show the worker window, then write the **clean copy's path** into the same box before OK completes. | Does not depend on the Electron UI tree. |
+| **Typed text** | **(a') keyboard hook + clipboard read/write**, not UIA tree reading. A low-level keyboard hook sees Enter while the AI app is in the foreground; the agent swallows that Enter, reads the box with Ctrl+A / Ctrl+C (clipboard saved and restored), scans, shows the window, replaces with Ctrl+A / Ctrl+V of the clean text, then sends Enter. | Works even if the UIA tree is incomplete. Needs a spike to confirm Enter timing in both apps. |
+| **Pasted text / pasted files** | **(c) clipboard swap** when the foreground app is Claude/ChatGPT (`CF_UNICODETEXT`, `CF_HDROP`). | Cheap, reliable, catches paste before it lands. |
+| **Send by mouse click** | **Known gap.** A click on the send button is not seen by a keyboard hook. Mitigation to test: UIA `Invoke` pattern on the send button if exposed, else a mouse hook on the bottom area of the window. If neither is reliable, document it: *"send with Enter is protected; click is not"*. | Honest fallback agreed in the plan. |
+
+## Fallback if the probe fails in an app
+Agreed fallback: for that app, protect **files (b) and paste (c) only**, and tell the employee in the
+tray that typed text there is not intercepted; log nothing as "safe". State it in the demo.
+
+## Probe to run before building (≈30 min, on the demo PC, with test text only)
+1. Foreground window class / process name of each app (confirms Electron and the exe names).
+2. With `uiautomation` (pip), dump only control types and names of the window (no chat content):
+   is there an `Edit`/`Document` control for the input box, with a ValuePattern?
+3. Press Enter with the hook installed: can it be swallowed and re-sent with a delay?
+4. Open the attach dialog: class `#32770`? can the file-name edit be read and written?
+5. Write results here and flip this file from PROVISIONAL to FINAL.
+
+Restored answers in desktop: show them in a window opened from the tray (Michal's restore panel via
+`engine.vault.panel` / `RestoreApi`), pasting the AI's answer there — no need to touch the app.
