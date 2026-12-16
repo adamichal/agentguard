@@ -141,3 +141,12 @@ One capture process, three target apps (`claude.exe`, `chatgpt.exe`, `chatgpt cl
 - **Files, paste:** hold Ctrl+V, swap `CF_HDROP` to the clean copy, re-send Ctrl+V. Seen in all three; swap not yet tested.
 - **Drag and drop, send by mouse click:** not interceptable. Tray warning + `unresolved` event. Stated as a limit in the demo.
 - **Not used:** UI Automation tree (empty in all three), plugin hooks, open-handle polling.
+
+## Open-file dialog interception, live test 16.12.2026, Claude Desktop (`dialog.py`)
+Three attachments through the paperclip dialog, each held, scanned, shown in the approval window, then replaced by the clean copy:
+click on **Open**, **Enter**, and a third attach (double-click or Open; the log did not say which). All three: `attached_clean`, a
+`risk_remediated` event, the clean copy had the ID replaced, originals untouched. Real dialog facts used: folder from the control
+`ToolbarWindow32` id 1001 ("Address: <path>"), name from `Edit` id 1148 (direction marks stripped, extension recovered from the folder
+when Explorer hides it), `Button` id 1 = Open, `SHELLDLL_DefView` id 1121 = the list.
+Not yet tried live: the two ChatGPT apps, multi-file selection, a Save dialog (must pass through), Cancel and the address bar
+(must pass through), a folder double-click (must navigate), a file whose extension Explorer hides.

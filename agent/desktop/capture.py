@@ -302,19 +302,19 @@ class Hook:
             return
         x, y = data.pt.x, data.pt.y
         inside = lambda r: r[0] <= x < r[2] and r[1] <= y < r[3]  # noqa: E731
-        act = False
+        act, how = False, ""
         if inside(self.dialog_win.rect(info.open_btn)):
-            act = True
+            act, how = True, "Open button"
         elif info.listview and inside(self.dialog_win.rect(info.listview)):
             now = time.time()
             last = self.last_list_down
             self.last_list_down = (now, x, y)
             if last and now - last[0] <= W.double_click_seconds() and abs(x - last[1]) <= 6 and abs(y - last[2]) <= 6:
-                act = True                                       # the 2nd click of a double-click = "open"
+                act, how = True, "double-click"                  # the 2nd click of a double-click = "open"
                 self.last_list_down = None
         if not act:
             return
-        log.info("Open (click) held in the open-file dialog of %s", app)
+        log.info("%s held in the open-file dialog of %s", how, app)
         if self._start(lambda: self.dialog_flow.on_open(app, info)):
             self.swallow_mouse_up = True
         self.mouse_listener.suppress_event()
