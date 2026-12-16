@@ -73,8 +73,11 @@ Enter-swallow + Ctrl+A/C/V flow against Claude Desktop with test text, then repe
 | **2. Copy file in Explorer, Ctrl+V in the app** | **Yes.** Clipboard change with a file list (`CF_HDROP`: count, extensions, sizes) while Explorer was in front, then Ctrl+V seen with `claude.exe` in front. | **Yes, with the same hold mechanism as typed text:** swallow Ctrl+V, scan, swap the clipboard to the clean copy, re-send Ctrl+V. Not yet tested. |
 | **3. Drag from Explorer into the window** | **Only heuristically.** Left button pressed in `explorer.exe`, released over `claude.exe` after 1.3 s. We cannot tell which file. | **No.** The drop goes straight to the app. Matches the plan: out of scope. Mitigation: warn in the tray ("a file was dragged into Claude and was not scanned") and log an `unresolved` event. |
 
-Tool notes: the open-handle polling signal (psutil) **crashed** the probe with Electron apps and is now off by default; UI Automation from
-background threads also crashed it, so the dialog watcher uses plain Win32. The same rule applies to the real capture code:
-UIA/COM only on a dedicated thread, otherwise Win32.
+Tool notes: the probe crashed twice (segfault) around the moment a file dialog opened or closed, then ran clean once the Win32 calls got
+explicit argument/return types, the dialog watcher stopped using UI Automation from a thread, and open-handle polling (psutil) was made opt-in.
+**Root cause is not proven** (several things changed at once; polling alone for 40 s without dialog activity did not crash). Rules for the real
+capture code: typed ctypes signatures; no UIA/COM in ad-hoc threads (dedicated thread or Win32 only); run capture in its own supervised
+process (restart on crash, tray shows "protection off" meanwhile, never a silent "safe"); no open-handle polling; add a soak test that
+opens/closes dialogs repeatedly.
 
 Conclusion: dialog + paste are interceptable, drag-and-drop is detect-only, typed text needs the hold mechanism (next prototype).
