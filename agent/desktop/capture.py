@@ -238,8 +238,10 @@ class Hook:
             return
         ctrl, shift = W.key_down(W.VK_CONTROL), W.key_down(W.VK_SHIFT)
         if vk == VK_RETURN and not ctrl and not shift:
+            log.info("Enter held in %s", app)
             work = lambda: self.flows.on_enter(app)  # noqa: E731
         elif vk == VK_V and ctrl and not shift and W.clipboard_has_files():
+            log.info("Ctrl+V with files on the clipboard in %s", app)
             work = lambda: self.flows.on_paste_files(app)  # noqa: E731
         else:
             return
@@ -266,7 +268,14 @@ class Hook:
 
 
 def main() -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    try:                                       # outcomes only (no content, no file names): safe to keep and to share
+        from logging.handlers import RotatingFileHandler
+        handlers.append(RotatingFileHandler(config.data_dir() / "capture.log", maxBytes=200_000, backupCount=2,
+                                            encoding="utf-8"))
+    except OSError:
+        pass
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
     flows = Flows(AgentClient(), PynputKeys())
     log.info("desktop capture running for %s", ", ".join(sorted(TARGETS)))
     Hook(flows).run_forever()
