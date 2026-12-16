@@ -57,6 +57,8 @@ const CAT_HE = { NATIONAL_ID:"ת״ז", CREDIT_CARD:"כרטיס אשראי", IBAN
 const SEV_HE = { high:"חומרה גבוהה", medium:"חומרה בינונית", low:"חומרה נמוכה" };
 const ERR_HE = { unsupported_type:"סוג קובץ שלא נסרק", corrupt_file:"הקובץ פגום", encrypted_file:"הקובץ מוצפן",
   too_large:"הקובץ גדול מדי", timeout:"הסריקה חרגה מהזמן", internal:"תקלה בסריקה", bad_request:"בקשה לא תקינה" };
+const UNCOVERED_HE = { image_no_ocr:"תמונות ללא טקסט", embedded_object:"אובייקטים מוטמעים", encrypted:"חלקים מוצפנים",
+  unsupported_part:"חלקים שאינם נתמכים", parse_error:"חלקים שלא ניתן היה לקרוא" };
 const RANK = { high:3, medium:2, low:1 };
 let DATA, STATE = {};   // STATE[item_id] = { action, ops: { op_id: {enabled, replacement} } }
 
@@ -78,10 +80,27 @@ function render() {
   document.getElementById("sub").textContent = (DATA.scan.items.length) + " פריטים לבדיקה";
   const main = document.getElementById("main"); main.replaceChildren();
   const items = [...DATA.scan.items].sort((a, b) => itemRank(b) - itemRank(a));
-  if (items.some(i => i.injection_detected))
-    main.append(el("div", { class: "banner red" }, "זוהתה הוראה חשודה (Prompt Injection) בתוכן. אל תשלחו את המקור."));
-  if (items.some(i => i.error || i.coverage.status !== "full"))
-    main.append(el("div", { class: "banner yellow" }, "חלק מהתוכן לא נסרק במלואו. בדקו את הפריטים המסומנים והחליטו מה לעשות."));
+  const injections = items.flatMap(i => i.findings.filter(f => f.category === "PROMPT_INJECTION").map(f => ({ file: i.display_name, text: f.text })));
+  if (injections.length) {
+    const box = el("div", { class: "banner red" }, "נמצאה הוראה מוסתרת בקובץ. אל תשלחו את המקור:");
+    for (const inj of injections.slice(0, 3))
+      box.append(el("div", { style: "font-weight:400;margin-top:4px" }, el("bdi", {}, "“" + inj.text.slice(0, 160) + "”"), " — ", el("bdi", {}, inj.file)));
+    main.append(box);
+  }
+  const unscanned = items.filter(i => i.error || i.coverage.status !== "full");
+  if (unscanned.length) {
+    const box = el("div", { class: "banner yellow" }, "חלק מהתוכן לא נסרק. בדקו והחליטו מה לעשות:");
+    for (const i of unscanned) {
+      let what;
+      if (i.error) what = ERR_HE[i.error.code] || i.error.code;
+      else {
+        const by = {}; i.coverage.uncovered.forEach(u => by[u.reason] = (by[u.reason] || 0) + 1);
+        what = Object.entries(by).map(([r, n]) => n + " " + (UNCOVERED_HE[r] || r)).join(", ") + " לא נבדקו";
+      }
+      box.append(el("div", { style: "font-weight:400;margin-top:4px" }, el("bdi", {}, i.display_name), ": " + what));
+    }
+    main.append(box);
+  }
   for (const it of items) main.append(renderItem(it));
   update();
 }
