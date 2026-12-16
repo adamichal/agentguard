@@ -64,3 +64,17 @@ Restored answers in desktop: show them in a window opened from the tray (Michal'
 
 Decision stays as in the table above; typed text is now explicitly *not* via UIA. Next: prototype the
 Enter-swallow + Ctrl+A/C/V flow against Claude Desktop with test text, then repeat on ChatGPT Desktop.
+
+## Attach-method test, 16.12.2026, Claude Desktop (`probe attach`, one test file per method)
+
+| Method | Could we see it? | Could we stop or replace it before it reaches the app? |
+|---|---|---|
+| **1. Paperclip → open-file dialog** | **Yes.** Dialog of class `#32770` owned by the app appeared and closed; the `File name` box (Edit id 1148) was readable by plain Win32 `WM_GETTEXT`. | **Yes, in principle** (option b): write the clean copy's path into that box before OK. *Caveat:* in this run the box held a bare name, not a full path; for the real thing we must also read the dialog's current folder, or use the selected item's full path. Not yet tested: writing the box. |
+| **2. Copy file in Explorer, Ctrl+V in the app** | **Yes.** Clipboard change with a file list (`CF_HDROP`: count, extensions, sizes) while Explorer was in front, then Ctrl+V seen with `claude.exe` in front. | **Yes, with the same hold mechanism as typed text:** swallow Ctrl+V, scan, swap the clipboard to the clean copy, re-send Ctrl+V. Not yet tested. |
+| **3. Drag from Explorer into the window** | **Only heuristically.** Left button pressed in `explorer.exe`, released over `claude.exe` after 1.3 s. We cannot tell which file. | **No.** The drop goes straight to the app. Matches the plan: out of scope. Mitigation: warn in the tray ("a file was dragged into Claude and was not scanned") and log an `unresolved` event. |
+
+Tool notes: the open-handle polling signal (psutil) **crashed** the probe with Electron apps and is now off by default; UI Automation from
+background threads also crashed it, so the dialog watcher uses plain Win32. The same rule applies to the real capture code:
+UIA/COM only on a dedicated thread, otherwise Win32.
+
+Conclusion: dialog + paste are interceptable, drag-and-drop is detect-only, typed text needs the hold mechanism (next prototype).

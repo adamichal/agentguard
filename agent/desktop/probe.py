@@ -3,6 +3,8 @@
   python -m agent.desktop.probe windows [--exe claude|chatgpt]   UI Automation structure of the app windows
   python -m agent.desktop.probe dialog  [--seconds 60]           watch for a file-open dialog; report its structure
   python -m agent.desktop.probe keys    [--seconds 30]           does a keyboard hook see Enter in the AI app?
+  python -m agent.desktop.probe attach  [--seconds 180]          timeline of every way a file reaches the app
+                                                                 (dialog, paste, drag-drop, open handles)
 
 Privacy: control *names* are recorded only for Button / MenuItem / Edit / Hyperlink / TabItem and are cut to
 30 characters; Text and Document controls are counted but their names/values are never read. The keys
@@ -25,6 +27,20 @@ MAX_NODES = 1500
 
 _k32 = ctypes.windll.kernel32
 _u32 = ctypes.windll.user32
+# 64-bit safe signatures: without them ctypes passes handles as 32-bit ints
+_u32.GetForegroundWindow.restype = wintypes.HWND
+_u32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+_u32.WindowFromPoint.argtypes = [wintypes.POINT]
+_u32.WindowFromPoint.restype = wintypes.HWND
+_u32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+_u32.GetAncestor.restype = wintypes.HWND
+_u32.IsWindowVisible.argtypes = [wintypes.HWND]
+_u32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+_u32.GetDlgCtrlID.argtypes = [wintypes.HWND]
+_u32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_void_p]
+_u32.SendMessageW.restype = ctypes.c_ssize_t
+_u32.EnumWindows.argtypes = [ctypes.c_void_p, wintypes.LPARAM]
+_u32.EnumChildWindows.argtypes = [wintypes.HWND, ctypes.c_void_p, wintypes.LPARAM]
 
 
 def exe_of(pid: int) -> str:
@@ -149,14 +165,206 @@ def cmd_keys(args) -> int:
     return 0 if seen else 1
 
 
+def cmd_attach(args) -> int:
+    """One timeline, four independent signals. Only extensions and sizes are printed, never names/content."""
+    import os
+    import threading
+
+    import psutil
+    from pynput import keyboard, mouse
+
+    t0 = time.time()
+    lock = threading.Lock()
+
+    def log(kind, msg):
+        with lock:
+            print(f"[{time.time() - t0:6.1f}s] {kind:<10} {msg}", flush=True)
+
+    def is_app(exe):
+        return any(k in exe for k in ("claude", "chatgpt", "codex"))
+
+    def ext(path):
+        return os.path.splitext(path)[1].lower() or "(none)"
+
+    stop = threading.Event()
+
+    # 1. file dialog owned by the app. Plain Win32 (no COM): EnumWindows for #32770 + the "File name" Edit (id 1148)
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def class_of(hwnd):
+        buf = ctypes.create_unicode_buffer(256)
+        _u32.GetClassNameW(hwnd, buf, 256)
+        return buf.value
+
+    def find_dialogs():
+        found = []
+
+        def cb(hwnd, _):
+            if _u32.IsWindowVisible(hwnd) and class_of(hwnd) == "#32770":
+                pid = wintypes.DWORD(0)
+                _u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                if is_app(exe_of(pid.value)):
+                    found.append(hwnd)
+            return True
+        _u32.EnumWindows(WNDENUMPROC(cb), 0)
+        return found
+
+    def filename_box(dlg):
+        res = []
+
+        def cb(hwnd, _):
+            if class_of(hwnd) == "Edit" and _u32.GetDlgCtrlID(hwnd) == 1148:
+                res.append(hwnd)
+            return True
+        _u32.EnumChildWindows(dlg, WNDENUMPROC(cb), 0)
+        if not res:
+            return None
+        buf = ctypes.create_unicode_buffer(1024)
+        _u32.SendMessageW(res[0], 0x000D, 1024, buf)            # WM_GETTEXT
+        return buf.value
+
+    def dialogs():
+        last_value, seen, had_box = "", False, False
+        while not stop.is_set():
+            found = find_dialogs()
+            if found:
+                if not seen:
+                    seen = True
+                    log("DIALOG", "open-file dialog appeared (owner is the AI app)")
+                v = filename_box(found[0])
+                had_box = had_box or v is not None
+                if v:
+                    last_value = v
+            elif seen:
+                seen = False
+                kind = "a full path" if (":" in last_value or chr(92) in last_value) else "a bare name"
+                log("DIALOG", f"dialog closed; File-name box {'readable' if had_box else 'NOT found'}, "
+                              f"last value: {ext(last_value) if last_value else 'empty'} ({kind if last_value else '-'})")
+                last_value, had_box = "", False
+            time.sleep(0.1)
+
+    # 2. clipboard: file lists (CF_HDROP) and text appearing while the app is in front
+    def clipboard():
+        import win32clipboard
+        last = _u32.GetClipboardSequenceNumber()
+        while not stop.is_set():
+            now = _u32.GetClipboardSequenceNumber()
+            if now != last:
+                last = now
+                try:
+                    win32clipboard.OpenClipboard()
+                    try:
+                        if win32clipboard.IsClipboardFormatAvailable(win32clipboard.CF_HDROP):
+                            files = win32clipboard.GetClipboardData(win32clipboard.CF_HDROP)
+                            log("CLIPBOARD", f"file list copied: {len(files)} file(s) "
+                                             f"{[ext(f) + ' ' + str(os.path.getsize(f)) + 'B' for f in files[:5]]} "
+                                             f"(front window: {foreground_exe()})")
+                        elif win32clipboard.IsClipboardFormatAvailable(win32clipboard.CF_UNICODETEXT):
+                            n = len(win32clipboard.GetClipboardData(win32clipboard.CF_UNICODETEXT))
+                            log("CLIPBOARD", f"text copied: {n} chars (front window: {foreground_exe()})")
+                        else:
+                            log("CLIPBOARD", f"other data copied (front window: {foreground_exe()})")
+                    finally:
+                        win32clipboard.CloseClipboard()
+                except Exception as exc:  # noqa: BLE001
+                    log("CLIPBOARD", f"changed (could not read: {type(exc).__name__})")
+            time.sleep(0.1)
+
+    # 3. keys (Ctrl+V in the app) and 4. mouse (drag from another app and release over the AI app)
+    ctrl = {"down": False}
+
+    def on_press(key):
+        if key in (keyboard.Key.ctrl_l, keyboard.Key.ctrl_r):
+            ctrl["down"] = True
+        elif getattr(key, "vk", None) == 0x56 and ctrl["down"]:            # Ctrl+V
+            fg = foreground_exe()
+            if is_app(fg):
+                log("PASTE", f"Ctrl+V pressed in {fg}")
+
+    def on_release(key):
+        if key in (keyboard.Key.ctrl_l, keyboard.Key.ctrl_r):
+            ctrl["down"] = False
+
+    def exe_under_cursor():
+        pt = wintypes.POINT()
+        _u32.GetCursorPos(ctypes.byref(pt))
+        hwnd = _u32.WindowFromPoint(pt)
+        pid = wintypes.DWORD(0)
+        _u32.GetWindowThreadProcessId(_u32.GetAncestor(hwnd, 2), ctypes.byref(pid))     # GA_ROOT
+        return exe_of(pid.value) or "?"
+
+    press = {"exe": None, "t": 0.0}
+
+    def on_click(x, y, button, pressed):
+        if button != mouse.Button.left:
+            return
+        if pressed:
+            press["exe"], press["t"] = exe_under_cursor(), time.time()
+        else:
+            up, held = exe_under_cursor(), time.time() - press["t"]
+            if press["exe"] and press["exe"] != up and is_app(up) and held > 0.25:
+                log("DRAG-DROP", f"left button released over {up} after being pressed in {press['exe']} "
+                                 f"({held:.1f}s): looks like a drag from another window")
+
+    # 5. low-level: new files held open by the app's processes
+    def handles():
+        known = set()
+        for _ in range(1):
+            for pr in psutil.process_iter(["name"]):
+                if is_app((pr.info["name"] or "").lower()):
+                    try:
+                        known |= {f.path for f in pr.open_files()}
+                    except (psutil.Error, OSError):
+                        pass
+        while not stop.is_set():
+            cur = set()
+            for pr in psutil.process_iter(["name"]):
+                if is_app((pr.info["name"] or "").lower()):
+                    try:
+                        cur |= {f.path for f in pr.open_files()}
+                    except (psutil.Error, OSError):
+                        pass
+            for path in cur - known:
+                low = path.lower()
+                if "\\appdata\\" in low or "\\windowsapps\\" in low or "\\windows\\" in low:
+                    continue                                         # the app's own cache/program files
+                try:
+                    size = os.path.getsize(path)
+                except OSError:
+                    size = -1
+                log("OPEN-FILE", f"app process opened a user file: {ext(path)} {size}B")
+            known = cur
+            time.sleep(0.3)
+
+    # open-handle polling (psutil) crashed the process on Windows with Electron apps: opt-in only
+    threads = [threading.Thread(target=dialogs, daemon=True),
+               threading.Thread(target=clipboard, daemon=True)]
+    if args.handles:
+        threads.append(threading.Thread(target=handles, daemon=True))
+    for t in threads:
+        t.start()
+    print(f"Watching for {args.seconds}s. Attach your test files now, one method at a time. Ctrl+C to stop early.", flush=True)
+    with keyboard.Listener(on_press=on_press, on_release=on_release), mouse.Listener(on_click=on_click):
+        try:
+            time.sleep(args.seconds)
+        except KeyboardInterrupt:
+            pass
+    stop.set()
+    print("done")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="probe")
     sub = p.add_subparsers(dest="cmd", required=True)
     w = sub.add_parser("windows"); w.add_argument("--exe")
     d = sub.add_parser("dialog"); d.add_argument("--seconds", type=int, default=60)
     k = sub.add_parser("keys"); k.add_argument("--seconds", type=int, default=30)
+    a = sub.add_parser("attach"); a.add_argument("--seconds", type=int, default=180)
+    a.add_argument("--handles", action="store_true", help="also poll open handles (can crash; off by default)")
     args = p.parse_args(argv)
-    return {"windows": cmd_windows, "dialog": cmd_dialog, "keys": cmd_keys}[args.cmd](args)
+    return {"windows": cmd_windows, "dialog": cmd_dialog, "keys": cmd_keys,
+             "attach": cmd_attach}[args.cmd](args)
 
 
 if __name__ == "__main__":
