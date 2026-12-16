@@ -107,12 +107,12 @@ class Capture:
         self.log(f"saw Enter: front={exe} class={cls} shift={bool(shift)} -> {'ACTING' if acting else 'ignored'}")
         if not acting:
             return                                       # not our app, or Shift+Enter = new line
+        # NOTE: listener.suppress_event() works by RAISING, so nothing after it runs. Do the work first.
+        if not self.busy.is_set():                       # (otherwise: auto-repeat while we are working)
+            self.busy.set()
+            self.swallow_up = True
+            threading.Thread(target=self._process, daemon=True).start()
         listener.suppress_event()                        # the app never sees this Enter
-        if self.busy.is_set():
-            return                                       # auto-repeat while we are working
-        self.busy.set()
-        self.swallow_up = True
-        threading.Thread(target=self._process, daemon=True).start()
 
     # ---- worker side
     def _hotkey(self, key: str) -> None:
