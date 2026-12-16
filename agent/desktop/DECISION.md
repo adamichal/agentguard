@@ -1,4 +1,4 @@
-# Desktop capture: decision (16.12.2026) — PROVISIONAL until the 30-minute probe on a real PC
+# Desktop capture: decision (16.12.2026) — PROVISIONAL (Claude Desktop probed; ChatGPT Desktop not installed yet)
 
 Scope: typed text and attached files in the **Claude** and **ChatGPT** Windows apps. No TLS
 decryption, no certificates (hard constraint). Direct drag-and-drop is out of scope.
@@ -49,3 +49,18 @@ tray that typed text there is not intercepted; log nothing as "safe". State it i
 
 Restored answers in desktop: show them in a window opened from the tray (Michal's restore panel via
 `engine.vault.panel` / `RestoreApi`), pasting the AI's answer there — no need to touch the app.
+
+## Probe results, 16.12.2026, Claude Desktop (Windows 11, MSIX package), `python -m agent.desktop.probe`
+
+| Check | Result |
+|---|---|
+| Framework | **Electron confirmed**: top window class `Chrome_WidgetWin_1`, exe `claude.exe`. |
+| UI Automation tree of the chat | **Not usable.** Only the outer window is visible (24 controls: panes, 4 caption buttons, 4 empty `RootWebArea` documents). No input box, no send button. Setting the Windows screen-reader flag (SPI_SETSCREENREADER, restored to 0 afterwards) raised it to 43 controls, still nothing inside the page. → Reading/writing the box through UIA is ruled out; typed text must use the keyboard hook + clipboard method. |
+| File dialog (attach button) | **Works for option (b).** Standard dialog: class `#32770`, owner `claude.exe`, title "Open". The `File name:` control is an `Edit` (AutomationId `1148`) with a **writable ValuePattern**. |
+| Keyboard hook sees Enter | A global hook (`pynput`) fired on an Enter press while using the app; **the foreground exe was not recorded** (probe bug, fixed). Re-run once to confirm it is `claude.exe`. |
+| Swallowing Enter and re-sending later | **Not tested yet.** This is the main open risk for typed text. |
+| Send by mouse click | Not tested; still a known gap. |
+| ChatGPT Desktop | **Not tested**: the app is not installed on this PC. |
+
+Decision stays as in the table above; typed text is now explicitly *not* via UIA. Next: prototype the
+Enter-swallow + Ctrl+A/C/V flow against Claude Desktop with test text, then repeat on ChatGPT Desktop.
