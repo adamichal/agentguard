@@ -1,66 +1,88 @@
-// The only message contract between the extension and its agent.
-// scan_request: { v, type, req_id, app, text, files: [{ name, mime, size, data_b64 }] }
-// scan_response: { v, type, req_id, decision, text, files, job_id }
-// agent_error: { v, type, req_id, code, message }
+// The message contract between the extension and the local agent (Native Messaging).
+// Mirror of contracts/agentguard_contracts/nm.py, which is the source of truth.
+// Schemas: contracts/schemas/nm_*.json. Every message is { v: 1, type, req_id, ... }.
+//
+// extension -> agent: hello, scan_text, scan_files_begin, file_chunk, cancel, restore_text
+// agent -> extension: hello_ack, progress, verdict, file_chunk, restored, error
 (() => {
   const VERSION = 1;
-  const APP_NAMES = new Set(["chatgpt", "claude", "gemini"]);
-  const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const CHUNK_BYTES = 512 * 1024;   // raw bytes per chunk, before base64
 
-  function isFile(value) {
-    return isRecord(value)
-      && typeof value.name === "string"
-      && typeof value.mime === "string"
-      && Number.isSafeInteger(value.size)
-      && value.size >= 0
-      && typeof value.data_b64 === "string";
+  const APPS = ["chatgpt", "claude", "gemini", "chatgpt_desktop", "claude_desktop"];
+  const FILE_TYPES = ["text", "pdf", "docx", "xlsx"];
+  const STAGES = ["receiving", "scanning", "waiting_for_employee", "preparing"];
+  const ERROR_CODES = [
+    "unsupported_type", "corrupt_file", "encrypted_file", "too_large",
+    "timeout", "internal", "agent_unavailable", "bad_request",
+  ];
+
+  const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const isStr = (v) => typeof v === "string";
+  const isNat = (v) => Number.isSafeInteger(v) && v >= 0;
+  const isOptStr = (v) => v === undefined || v === null || isStr(v);
+
+  const isFileMeta = (v) => isRecord(v)
+    && isStr(v.file_id) && isStr(v.name) && isStr(v.mime)
+    && FILE_TYPES.includes(v.file_type) && isNat(v.size) && isNat(v.chunks);
+
+  // One checker per message type, for the fields beyond the envelope.
+  const BODY = {
+    // ---- extension -> agent
+    hello: (m) => isStr(m.ext_version) && ["chrome", "edge"].includes(m.browser),
+    scan_text: (m) => APPS.includes(m.app) && isStr(m.text),
+    scan_files_begin: (m) => APPS.includes(m.app) && Array.isArray(m.files)
+      && m.files.every(isFileMeta) && isOptStr(m.text),
+    file_chunk: (m) => isStr(m.file_id) && isNat(m.seq) && isStr(m.data_b64),
+    cancel: () => true,
+    restore_text: (m) => isStr(m.text),
+    // ---- agent -> extension
+    hello_ack: (m) => isStr(m.agent_version) && isNat(m.policy_version)
+      && isRecord(m.sites) && Object.values(m.sites).every((h) => Array.isArray(h) && h.every(isStr)),
+    progress: (m) => STAGES.includes(m.stage) && isNat(m.done) && isNat(m.total),
+    verdict: (m) => ["release", "cancel"].includes(m.decision) && isOptStr(m.text)
+      && (m.files === undefined || (Array.isArray(m.files) && m.files.every(isFileMeta)))
+      && isStr(m.job_id),
+    restored: (m) => isStr(m.text) && isNat(m.replaced),
+    error: (m) => isRecord(m.error) && ERROR_CODES.includes(m.error.code) && isStr(m.error.message),
+  };
+
+  const TO_AGENT = new Set(["hello", "scan_text", "scan_files_begin", "file_chunk", "cancel", "restore_text"]);
+  const FROM_AGENT = new Set(["hello_ack", "progress", "verdict", "file_chunk", "restored", "error"]);
+
+  function isValid(m, direction) {
+    return isRecord(m) && m.v === VERSION && isStr(m.req_id) && isStr(m.type)
+      && direction.has(m.type) && BODY[m.type](m);
   }
+  const isToAgent = (m) => isValid(m, TO_AGENT);
+  const isFromAgent = (m) => isValid(m, FROM_AGENT);
 
-  function isRequest(value) {
-    return isRecord(value)
-      && value.v === VERSION
-      && value.type === "scan_request"
-      && typeof value.req_id === "string"
-      && value.req_id.length > 0
-      && APP_NAMES.has(value.app)
-      && typeof value.text === "string"
-      && Array.isArray(value.files)
-      && value.files.every(isFile);
-  }
+  // ---------------------------------------------------------------- builders
+  const envelope = (type, req_id) => ({ v: VERSION, type, req_id });
 
-  function isResponse(value, request) {
-    if (!isRecord(value)
-      || value.v !== VERSION
-      || value.type !== "scan_response"
-      || value.req_id !== request.req_id
-      || !["release", "cancel"].includes(value.decision)
-      || typeof value.text !== "string"
-      || !Array.isArray(value.files)
-      || typeof value.job_id !== "string"
-      || !value.files.every(isFile)) {
-      return false;
-    }
-    return value.decision !== "release" || value.files.length === request.files.length;
-  }
+  const chunkCount = (size) => Math.max(1, Math.ceil(size / CHUNK_BYTES));
 
-  function makeError(reqId, code, message) {
-    return { v: VERSION, type: "agent_error", req_id: reqId || "", code, message };
-  }
-
-  function isError(value, reqId) {
-    return isRecord(value)
-      && value.v === VERSION
-      && value.type === "agent_error"
-      && value.req_id === reqId
-      && typeof value.code === "string"
-      && typeof value.message === "string";
+  // The extension never invents a result: when the agent cannot be reached it
+  // produces an error message locally, in the same shape the agent would send.
+  function makeError(reqId, code, message, retriable = false) {
+    return { ...envelope("error", reqId || ""), error: { code, message, retriable } };
   }
 
   globalThis.AG_AGENT_CONTRACT = Object.freeze({
     version: VERSION,
-    isRequest,
-    isResponse,
+    CHUNK_BYTES,
+    chunkCount,
+    isToAgent,
+    isFromAgent,
     makeError,
-    isError,
+    hello: (reqId, extVersion, browser) =>
+      ({ ...envelope("hello", reqId), ext_version: extVersion, browser }),
+    scanText: (reqId, app, text) =>
+      ({ ...envelope("scan_text", reqId), app, text }),
+    scanFilesBegin: (reqId, app, files, text = null) =>
+      ({ ...envelope("scan_files_begin", reqId), app, files, text }),
+    fileChunk: (reqId, fileId, seq, dataB64) =>
+      ({ ...envelope("file_chunk", reqId), file_id: fileId, seq, data_b64: dataB64 }),
+    cancel: (reqId) => envelope("cancel", reqId),
+    restoreText: (reqId, text) => ({ ...envelope("restore_text", reqId), text }),
   });
 })();

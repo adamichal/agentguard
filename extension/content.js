@@ -87,26 +87,84 @@ async function resend(box, hasText) {
   }
 }
 
-function askAgent(request) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("agent timeout")), AGENT_TIMEOUT_MS);
-    chrome.runtime
-      .sendMessage({ type: "agent_scan", request })
-      .then(
-        (reply) => {
-          clearTimeout(timer);
-          if (AG_AGENT_CONTRACT.isError(reply, request.req_id)) {
-            reject(new Error(reply.message));
-          } else if (!AG_AGENT_CONTRACT.isResponse(reply, request)) {
-            reject(new Error("invalid agent response"));
-          } else {
-            resolve(reply);
-          }
-        },
-        (err) => { clearTimeout(timer); reject(err); }
-      );
+const APP_LABEL = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+
+// Files the agent cannot scan (type outside the contract, or an image) are not blocked.
+// The user is told, and must approve explicitly before they go to the AI as they are.
+function confirmUnscanned(unscanned) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.id = "ag-confirm";
+    overlay.setAttribute("role", "alertdialog");
+    overlay.style.cssText =
+      "position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.5);display:flex;" +
+      "align-items:center;justify-content:center;direction:rtl;font:15px sans-serif";
+
+    const card = document.createElement("div");
+    card.style.cssText =
+      "background:#fff;color:#222;border-radius:10px;padding:20px 24px;max-width:460px;" +
+      "width:calc(100vw - 48px);box-shadow:0 8px 30px rgba(0,0,0,.35)";
+
+    const title = document.createElement("div");
+    title.textContent = unscanned.length === 1
+      ? "קובץ אחד לא נבדק על ידי AgentGuard"
+      : `${unscanned.length} קבצים לא נבדקו על ידי AgentGuard`;
+    title.style.cssText = "font-weight:700;font-size:17px;margin-bottom:8px;color:#b26b00";
+
+    const body = document.createElement("div");
+    body.textContent =
+      "סוג הקובץ אינו נתמך בבדיקה, ולכן לא זוהה בו מידע רגיש. " +
+      `אם תאשרו, הוא יישלח ל-${APP_LABEL[SITE.app] || "כלי ה-AI"} כמו שהוא, בלי שינוי.`;
+    body.style.cssText = "margin-bottom:10px;line-height:1.5";
+
+    const list = document.createElement("ul");
+    list.style.cssText = "margin:0 0 14px;padding-inline-start:20px;max-height:140px;overflow:auto";
+    for (const f of unscanned) {
+      const li = document.createElement("li");
+      li.textContent = f.name;
+      li.style.cssText = "direction:ltr;text-align:right;word-break:break-all";
+      list.appendChild(li);
+    }
+
+    const buttons = document.createElement("div");
+    buttons.style.cssText = "display:flex;gap:10px;justify-content:flex-start";
+    const mk = (label, css) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.style.cssText = "border:0;border-radius:8px;padding:8px 16px;cursor:pointer;font:inherit;" + css;
+      return b;
+    };
+    const cancel = mk("בטל שליחה", "background:#1a7f37;color:#fff");     // the safe choice is the default
+    const send = mk("שלח בכל זאת", "background:#eee;color:#222");
+
+    const done = (answer) => {
+      document.removeEventListener("keydown", onKey, true);
+      overlay.remove();
+      resolve(answer);
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); done(false); }
+    };
+    document.addEventListener("keydown", onKey, true);
+    cancel.addEventListener("click", () => done(false));
+    send.addEventListener("click", () => done(true));
+    overlay.addEventListener("click", (ev) => { if (ev.target === overlay) done(false); });
+
+    buttons.append(cancel, send);
+    card.append(title, body, list, buttons);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+    cancel.focus();
   });
 }
+
+const STAGE_LABEL = {
+  receiving: "מעביר לבדיקה...",
+  scanning: "בודק את הטקסט והקבצים...",
+  waiting_for_employee: "ממתין לאישור שלך...",
+  preparing: "מכין את הקבצים הנקיים...",
+};
 
 // ---------------------------------------------------------------- hold -> scan -> replace -> send
 async function intercept(e, box) {
@@ -120,30 +178,31 @@ async function intercept(e, box) {
   busy = true;
   const files = pendingFiles.slice();
   log("held:", text, "files:", names(files));
-  setBadge("בודק את הטקסט והקבצים...", "amber");
-
   try {
-    const request = {
-      v: AG_AGENT_CONTRACT.version,
-      type: "scan_request",
-      req_id: crypto.randomUUID(),
-      app: SITE.app,
-      text,
-      files: await Promise.all(files.map(async (file) => ({
-        name: file.name,
-        mime: file.type || "application/octet-stream",
-        size: file.size,
-        data_b64: await fileToB64(file),
-      }))),
-    };
+    const scannable = files.filter(isScannable);
+    const unscanned = files.filter((f) => !isScannable(f));
 
-    let reply;
-    try {
-      reply = await askAgent(request);
-    } catch (err) {
-      log("agent error:", err.message);
-      setBadge("הסוכן לא זמין, ההודעה לא נשלחה", "red");
-      return;
+    if (unscanned.length && !(await confirmUnscanned(unscanned))) {
+      log("user cancelled: unscanned files", names(unscanned));
+      setBadge("השליחה בוטלה; הקבצים נשארו ברשימה", "amber");
+      return;                                    // nothing was sent; the held files stay so the user can remove them
+    }
+
+    let reply = { decision: "release", text: null, files: [] };
+    if (norm(text) || scannable.length) {        // unscanned files alone never need the agent
+      setBadge("בודק את הטקסט והקבצים...", "amber");
+      try {
+        reply = await AG_CLIENT.scan({
+          app: SITE.app,
+          text: norm(text) ? text : null,         // null: files only, no message typed
+          files: scannable,
+          onProgress: (p) => setBadge(STAGE_LABEL[p.stage] || "בודק...", "amber"),
+        });
+      } catch (err) {
+        log("agent error:", err.code, err.message);
+        setBadge("הסוכן לא זמין, ההודעה לא נשלחה", "red");
+        return;
+      }
     }
     log("agent replied:", reply.decision, "files:", names(reply.files));
 
@@ -153,11 +212,10 @@ async function intercept(e, box) {
       return;
     }
 
-    const cleanFiles = reply.files.map((file) =>
-      b64ToFile(file.data_b64, file.name, file.mime)
-    );
-    if (norm(text) || norm(reply.text)) replaceText(box, reply.text);   // file-only: nothing to replace
-    if (norm(getText(box)) !== norm(reply.text)) {
+    const cleanFiles = [...reply.files, ...unscanned];   // approved-as-is files travel unchanged
+    const replyText = reply.text ?? "";          // null: the agent changed no text
+    if (norm(text) || norm(replyText)) replaceText(box, replyText);   // file-only: nothing to replace
+    if (norm(getText(box)) !== norm(replyText)) {
       log("replace failed. box has:", getText(box));
       if (norm(text)) replaceText(box, text);    // roll back: the user's own text returns
       setBadge("החלפת הטקסט נכשלה, ההודעה לא נשלחה", "red");
@@ -176,8 +234,8 @@ async function intercept(e, box) {
       await sleep(500);
     }
 
-    await resend(box, !!norm(reply.text));
-    log("sent:", reply.text);
+    await resend(box, !!norm(replyText));
+    log("sent:", replyText);
     setBadge("פעיל", "green");
   } catch (err) {
     log("send error:", err.message);
@@ -188,27 +246,14 @@ async function intercept(e, box) {
 }
 
 // ---------------------------------------------------------------- files: hold locally until text and files can be sent together
-const BLOCK_IMAGES = true;          // images are out of scope (no OCR) -> blocked
+const BLOCK_IMAGES = false;         // true: refuse images outright. false: treat them like any unscanned file (warn + approve)
 const ours = new WeakSet();         // events we dispatched ourselves; let them through
 const pendingFiles = [];
 
 const names = (files) => files.map((f) => f.name);
 
-async function fileToB64(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(bin);
-}
-
-function b64ToFile(b64, name, mime) {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new File([bytes], name, { type: mime });
-}
+// Can the agent read this file? Images never can: there is no OCR.
+const isScannable = (file) => !file.type.startsWith("image/") && !!AG_CLIENT.fileType(file);
 
 function toDataTransfer(files) {
   const dt = new DataTransfer();
@@ -243,8 +288,12 @@ function renderChips() {
   });
   bar.replaceChildren(sendBtn, ...pendingFiles.map((file) => {
     const chip = document.createElement("span");
-    chip.style.cssText = "background:#fff;color:#222;border:1px solid #999;border-radius:14px;padding:3px 10px";
-    chip.textContent = "📎 " + file.name + " ";
+    const ok = isScannable(file);
+    chip.style.cssText = ok
+      ? "background:#fff;color:#222;border:1px solid #999;border-radius:14px;padding:3px 10px"
+      : "background:#fff3cd;color:#222;border:1px solid #b26b00;border-radius:14px;padding:3px 10px";
+    chip.title = ok ? "" : "סוג קובץ שאינו נתמך: לא ייבדק, ושליחתו תדרוש אישור";
+    chip.textContent = (ok ? "📎 " : "⚠ ") + file.name + " ";
     const x = document.createElement("button");
     x.type = "button";
     x.textContent = "×";
@@ -273,7 +322,12 @@ function holdFiles(files) {
   }
   pendingFiles.push(...files);
   renderChips();
-  setBadge(`${pendingFiles.length} קבצים ממתינים לשליחה עם הטקסט`, "amber");
+  const unscanned = pendingFiles.filter((f) => !isScannable(f)).length;
+  setBadge(
+    `${pendingFiles.length} קבצים ממתינים לשליחה עם הטקסט` +
+      (unscanned ? ` (${unscanned} לא ייבדקו)` : ""),
+    unscanned ? "red" : "amber",
+  );
   return true;
 }
 
