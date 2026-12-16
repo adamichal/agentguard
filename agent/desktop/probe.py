@@ -3,6 +3,7 @@
   python -m agent.desktop.probe windows [--exe claude|chatgpt]   UI Automation structure of the app windows
   python -m agent.desktop.probe dialog  [--seconds 60]           watch for a file-open dialog; report its structure
   python -m agent.desktop.probe keys    [--seconds 30]           does a keyboard hook see Enter in the AI app?
+  python -m agent.desktop.probe dialoginfo [--seconds 60]       dump the open-file dialog's controls (Win32 only)
   python -m agent.desktop.probe attach  [--seconds 180]          timeline of every way a file reaches the app
                                                                  (dialog, paste, drag-drop, open handles)
 
@@ -163,6 +164,60 @@ def cmd_keys(args) -> int:
         time.sleep(args.seconds)
     print("Enter seen in:", sorted(set(seen)) or "nothing")
     return 0 if seen else 1
+
+
+def cmd_dialoginfo(args) -> int:
+    """Dump the child windows of the app's open-file dialog: class, control id, short text. Plain Win32.
+    Texts can contain folder and file names the user is browsing: this output is for the person running it."""
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    top_found = []
+
+    def cls(h):
+        b = ctypes.create_unicode_buffer(256)
+        _u32.GetClassNameW(h, b, 256)
+        return b.value
+
+    def text(h):
+        b = ctypes.create_unicode_buffer(300)
+        _u32.SendMessageW(h, 0x000D, 300, b)                    # WM_GETTEXT
+        return b.value
+
+    def dialogs():
+        out = []
+
+        def cb(h, _):
+            if _u32.IsWindowVisible(h) and cls(h) == "#32770":
+                pid = wintypes.DWORD(0)
+                _u32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+                if any(k in exe_of(pid.value) for k in ("claude", "chatgpt")):
+                    out.append(h)
+            return True
+        _u32.EnumWindows(WNDENUMPROC(cb), 0)
+        return out
+
+    def children(dlg):
+        rows = []
+
+        def cb(h, _):
+            rows.append((cls(h), _u32.GetDlgCtrlID(h), text(h)[:70], bool(_u32.IsWindowVisible(h))))
+            return True
+        _u32.EnumChildWindows(dlg, WNDENUMPROC(cb), 0)
+        return rows
+
+    print(f"Open the attach dialog in the AI app, browse to a folder and select ONE file ({args.seconds}s)...", flush=True)
+    end, last = time.time() + args.seconds, None
+    while time.time() < end:
+        found = dialogs()
+        if found:
+            rows = [r for r in children(found[0]) if r[2] or r[0] in ("Edit", "ToolbarWindow32", "Button")]
+            if rows != last:
+                last = rows
+                print("
+--- dialog controls (class | ctrl id | text | visible) ---")
+                for r in rows:
+                    print(r)
+        time.sleep(1.0)
+    return 0
 
 
 def cmd_attach(args) -> int:
@@ -360,11 +415,12 @@ def main(argv=None) -> int:
     w = sub.add_parser("windows"); w.add_argument("--exe")
     d = sub.add_parser("dialog"); d.add_argument("--seconds", type=int, default=60)
     k = sub.add_parser("keys"); k.add_argument("--seconds", type=int, default=30)
+    di = sub.add_parser("dialoginfo"); di.add_argument("--seconds", type=int, default=60)
     a = sub.add_parser("attach"); a.add_argument("--seconds", type=int, default=180)
     a.add_argument("--handles", action="store_true", help="also poll open handles (can crash; off by default)")
     args = p.parse_args(argv)
     return {"windows": cmd_windows, "dialog": cmd_dialog, "keys": cmd_keys,
-             "attach": cmd_attach}[args.cmd](args)
+             "attach": cmd_attach, "dialoginfo": cmd_dialoginfo}[args.cmd](args)
 
 
 if __name__ == "__main__":
