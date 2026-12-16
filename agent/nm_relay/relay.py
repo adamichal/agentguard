@@ -92,8 +92,8 @@ def main() -> int:
     stdin, stdout = sys.stdin.buffer, sys.stdout.buffer
     if sys.platform == "win32":                    # binary mode, or Windows rewrites \n and breaks frames
         import msvcrt, os
-        msvcrt.setmode(os.fileno(sys.stdin.buffer), os.O_BINARY)
-        msvcrt.setmode(os.fileno(sys.stdout.buffer), os.O_BINARY)
+        msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
+        msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
     return Relay(stdin, stdout, config.pipe_address(), config.pipe_family(), config.pipe_authkey()).run()
 
 

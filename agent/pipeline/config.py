@@ -29,7 +29,7 @@ def pipe_address() -> str:
     """Per-user named pipe on Windows (agentguard-<user> under the pipe namespace); a unix socket elsewhere (dev/tests)."""
     user = getpass.getuser()
     if sys.platform == "win32":
-        return rf"\.\pipe\agentguard-{user}"
+        return "\\\\.\\pipe\\agentguard-" + user
     return str(data_dir() / f"agentguard-{user}.sock")
 
 
