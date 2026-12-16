@@ -12,6 +12,8 @@ import base64
 import json
 import mimetypes
 import shutil
+import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,8 +24,11 @@ from agentguard_contracts import (
 from agentguard_contracts.interfaces import Engine, EventReporter
 from pydantic import ValidationError
 
+from agent.desktop import protocol as D
 from agent.nm_relay import protocol as P
 from engine.vault.scopes import scope_for
+
+from agent import AGENT_VERSION
 
 from .events import build_events
 from .policy import PolicyStore
@@ -51,10 +56,20 @@ class AgentService:
         self.device_id, self.employee_id = device_id, employee_id
         self.allow_drop_web = allow_drop_web     # the current extension contract cannot express a dropped file
         self.queues = ChannelQueues()
+        self._pending: dict[str, tuple[Path, float]] = {}      # desktop job_id -> (job_dir, created)
+        self._pending_lock = threading.Lock()
 
     # ------------------------------------------------------------------ entry point
     def handle(self, message: dict) -> dict:
         """Takes a decoded JSON message, returns the JSON reply. Blocks (the queue serialises jobs)."""
+        kind = message.get("type") if isinstance(message, dict) else None
+        if kind == "desktop_scan":
+            return self._handle_desktop(message)
+        if kind == "desktop_ack":
+            self._desktop_ack(message)
+            return {"v": 1, "type": "desktop_ack_ok"}
+        if kind == "desktop_unresolved":
+            return self._desktop_unresolved(message)
         req_id = message.get("req_id", "") if isinstance(message, dict) else ""
         try:
             req = P.ScanRequest.model_validate(message)
@@ -68,27 +83,31 @@ class AgentService:
         return reply.model_dump()
 
     # ------------------------------------------------------------------ one job
+    def _run_job(self, job: Job, policy, allow_drop: bool):
+        """The shared core: scan -> window (if needed) -> finalize -> events. Returns (result, decision)."""
+        scan = self.engine.scan(job, policy)
+        timed_out = False
+        if scan.needs_review:
+            decision = self.worker.review(job, scan, policy, {"allow_drop": allow_drop})
+            timed_out = bool(getattr(self.worker, "last_timed_out", False))
+            decision = enforce_block_mode(decision, scan, policy.enforcement,
+                                          [c.value for c in policy.block_categories])
+            if decision.action == "approve" and not allow_drop:
+                decision = self._without_drop(decision, scan)
+        else:
+            decision = WorkerDecision(job_id=job.job_id, action="approve",
+                                      decided_at=datetime.now(timezone.utc))
+        result = self.engine.finalize(job, scan, decision)
+        self._report(job, scan, decision, result, policy, timed_out)
+        return result
+
     def _process(self, req: P.ScanRequest):
         policy = self.policies.current()
         job_id = str(uuid.uuid4())
         job_dir = self.work_dir / job_id
         try:
             job = self._make_job(req, job_id, job_dir, policy)
-            scan = self.engine.scan(job, policy)
-            timed_out = False
-            if scan.needs_review:
-                decision = self.worker.review(job, scan, policy,
-                                              {"allow_drop": self.allow_drop_web})
-                timed_out = bool(getattr(self.worker, "last_timed_out", False))
-                decision = enforce_block_mode(decision, scan, policy.enforcement,
-                                             [c.value for c in policy.block_categories])
-                if decision.action == "approve" and not self.allow_drop_web:
-                    decision = self._without_drop(decision, scan)
-            else:
-                decision = WorkerDecision(job_id=job_id, action="approve",
-                                          decided_at=datetime.now(timezone.utc))
-            result = self.engine.finalize(job, scan, decision)
-            self._report(job, scan, decision, result, policy, timed_out)
+            result = self._run_job(job, policy, self.allow_drop_web)
             return self._to_response(req, job_id, job, result)
         except Exception as exc:  # noqa: BLE001
             return P.error(req.req_id, "internal", f"{type(exc).__name__} in the agent")
@@ -128,6 +147,104 @@ class AgentService:
                 self.reporter.report(ev)
         except Exception:  # noqa: BLE001 - reporting must never block or break the user's send
             pass
+
+    # ------------------------------------------------------------------ desktop channel
+    def _handle_desktop(self, message: dict) -> dict:
+        req_id = message.get("req_id", "") if isinstance(message, dict) else ""
+        try:
+            req = D.DesktopScan.model_validate(message)
+        except ValidationError:
+            return P.error(req_id, "invalid_request", "Bad desktop_scan message.").model_dump()
+        try:
+            return self.queues.submit("desktop", lambda: self._process_desktop(req)).result().model_dump()
+        except Exception as exc:  # noqa: BLE001
+            return P.error(req.req_id, "internal", f"{type(exc).__name__} in the agent").model_dump()
+
+    def _process_desktop(self, req: D.DesktopScan):
+        self._sweep_pending()
+        policy = self.policies.current()
+        job_id = str(uuid.uuid4())
+        job_dir = self.work_dir / job_id
+        keep = False
+        try:
+            files: list[JobFile] = []
+            for f in req.files:
+                src = Path(f.path)
+                if not src.is_file():
+                    return P.error(req.req_id, "bad_request", "A file to scan does not exist.")
+                file_id = str(uuid.uuid4())
+                safe = "".join("_" if c in '<>:"/\\|?*' else c for c in src.name) or "file"
+                dst = job_dir / "in" / file_id / safe                 # the original is never touched
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dst)
+                files.append(JobFile(file_id=file_id, name=src.name,
+                                     file_type=_SUFFIX_TYPES.get(src.suffix.lower(), FileType.TEXT),
+                                     size=dst.stat().st_size, path=str(dst)))
+            app = req.app
+            scope = scope_for(policy.pseudonym_scope, app=app, conversation_id=None, job_id=job_id)
+            job = Job(job_id=job_id, channel="desktop", app=app, text=req.text or None, files=files,
+                      scope_id=scope, created_at=datetime.now(timezone.utc))
+            result = self._run_job(job, policy, allow_drop=True)
+            if result.status == "error":
+                err = result.error or ErrorInfo(code="internal", message="scan failed")
+                return P.error(req.req_id, err.code, err.message)
+            if result.status == "cancelled":
+                return D.DesktopScanResponse(req_id=req.req_id, decision="cancel", job_id=job_id)
+            keep = bool(result.files)                                 # clean copies live until the ack
+            if keep:
+                with self._pending_lock:
+                    self._pending[job_id] = (job_dir, time.time())
+            return D.DesktopScanResponse(
+                req_id=req.req_id, decision="release", text=result.text,
+                files=[D.DesktopFile(path=o.path) for o in result.files], job_id=job_id)
+        except Exception as exc:  # noqa: BLE001
+            return P.error(req.req_id, "internal", f"{type(exc).__name__} in the agent")
+        finally:
+            if not keep:
+                self.engine.cleanup(job_id)
+                shutil.rmtree(job_dir, ignore_errors=True)
+
+    def _desktop_ack(self, message: dict) -> None:
+        try:
+            ack = D.DesktopAck.model_validate(message)
+        except ValidationError:
+            return
+        with self._pending_lock:
+            entry = self._pending.pop(ack.job_id, None)
+        if entry:
+            self.engine.cleanup(ack.job_id)
+            shutil.rmtree(entry[0], ignore_errors=True)
+
+    def _sweep_pending(self, max_age: float = 600.0) -> None:
+        """Clean copies the capture never acknowledged are deleted after 10 minutes."""
+        now = time.time()
+        with self._pending_lock:
+            stale = [j for j, (_, t) in self._pending.items() if now - t > max_age]
+            entries = [(j, self._pending.pop(j)) for j in stale]
+        for job_id, (job_dir, _) in entries:
+            self.engine.cleanup(job_id)
+            shutil.rmtree(job_dir, ignore_errors=True)
+
+    def _desktop_unresolved(self, message: dict) -> dict:
+        """The capture could not scan (box unreadable, agent timeout...) and the employee chose; log it."""
+        try:
+            m = D.DesktopUnresolved.model_validate(message)
+        except ValidationError:
+            return {"v": 1, "type": "desktop_unresolved_ok"}
+        from agentguard_contracts import MetadataEvent
+        policy = self.policies.current()
+        try:
+            self.reporter.report(MetadataEvent(
+                event_id=str(uuid.uuid4()), event_type="unresolved", device_id=self.device_id,
+                employee_id=self.employee_id, app=m.app, channel="desktop",
+                event_time=datetime.now(timezone.utc), item_kind=m.kind, file_type=None,
+                risk_categories=[], risk_level=None, warning_displayed=True,
+                employee_response="sent_original" if m.sent else "cancelled", message_sent=m.sent,
+                risk_still_present=m.sent, coverage_status="none", agent_version=AGENT_VERSION,
+                policy_version=policy.policy_version))
+        except Exception:  # noqa: BLE001
+            pass
+        return {"v": 1, "type": "desktop_unresolved_ok"}
 
     # ------------------------------------------------------------------ response
     def _to_response(self, req: P.ScanRequest, job_id: str, job: Job, result: JobResult):

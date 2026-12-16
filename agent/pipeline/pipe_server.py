@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import threading
-from multiprocessing.connection import Listener
+from multiprocessing.connection import Client, Listener
 
 from .service import AgentService
 
@@ -13,6 +13,7 @@ from .service import AgentService
 class PipeServer:
     def __init__(self, service: AgentService, address: str, family: str, authkey: bytes):
         self.service = service
+        self._conn_args = (address, family, authkey)
         self._listener = Listener(address, family=family, authkey=authkey)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._accept_loop, daemon=True, name="agentguard-pipe")
@@ -23,6 +24,17 @@ class PipeServer:
 
     def stop(self) -> None:
         self._stop.set()
+        if self._thread.is_alive():           # wake the accept loop, which is blocked inside accept()
+            def wake():
+                try:
+                    address, family, authkey = self._conn_args
+                    Client(address, family=family, authkey=authkey).close()
+                except Exception:  # noqa: BLE001
+                    pass
+            waker = threading.Thread(target=wake, daemon=True)
+            waker.start()
+            waker.join(timeout=2)             # never hang the shutdown
+            self._thread.join(timeout=2)
         try:
             self._listener.close()
         except OSError:
