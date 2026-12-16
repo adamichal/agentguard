@@ -103,14 +103,15 @@ class Flows:
             UNSCANNED_TITLE, UNSCANNED_TEXT.format(what=what, why=why)))
 
     # ------------------------------------------------------------------ helpers
-    def _read_box(self) -> str | None:
-        """Ctrl+A, Ctrl+C with a marker on the clipboard. None = nothing arrived (empty box or copy failed)."""
+    def _read_box(self, polls: int = 8) -> str | None:
+        """Ctrl+A, Ctrl+C with a marker on the clipboard. None = nothing arrived (empty box or copy failed).
+        A real copy arrives in well under 0.1 s; 8 polls x 0.05 s is the wait before calling the box empty."""
         marker = f"​AG-{time.time_ns()}​"
         self.clip.set_text(marker)
         self.keys.hotkey("a")
         self.sleep(0.05)
         self.keys.hotkey("c")
-        for _ in range(30):
+        for _ in range(polls):
             self.sleep(0.05)
             cur = self.clip.get_text()
             if cur is not None and cur != marker:
