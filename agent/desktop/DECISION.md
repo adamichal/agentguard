@@ -1,4 +1,4 @@
-# Desktop capture: decision (16.12.2026) — PROVISIONAL (Claude Desktop probed; ChatGPT Desktop not installed yet)
+# Desktop capture: decision (16.12.2026) — Claude Desktop: typed text, file dialog and paste PROVEN or testable; ChatGPT apps not probed yet
 
 Scope: typed text and attached files in the **Claude** and **ChatGPT** Windows apps. No TLS
 decryption, no certificates (hard constraint). Direct drag-and-drop is out of scope.
@@ -81,3 +81,27 @@ process (restart on crash, tray shows "protection off" meanwhile, never a silent
 opens/closes dialogs repeatedly.
 
 Conclusion: dialog + paste are interceptable, drag-and-drop is detect-only, typed text needs the hold mechanism (next prototype).
+
+## Typed-text test, 16.12.2026, Claude Desktop (`typed_proto.py`, run by May)
+
+**Works.** Enter in Claude Desktop was held by a global keyboard hook, the box was read with Ctrl+A / Ctrl+C, digits were replaced by `X`
+(stand-in for `Engine.scan`), the text was pasted back with Ctrl+V and Enter was re-sent. Claude received `my id is XXXXXXXXX`; a two-line
+message (Shift+Enter between the lines) also arrived correct. Overhead of the whole hold/read/replace/send cycle: about 0.3 s (without the
+approval window).
+
+| Detail | Result |
+|---|---|
+| Plain Enter | held and re-sent by the prototype |
+| Shift+Enter (new line) | untouched |
+| Unchanged text | sent as it was |
+| Not yet verified | the employee's own clipboard text coming back; ChatGPT Classic and the new ChatGPT; behaviour while a window waits for the employee for many seconds; non-text clipboard content (lost today) |
+| Known gap | sending with the mouse (send button) is not held |
+
+Bug found on the way (keep in the real code): in `pynput`, `listener.suppress_event()` **raises**; any code after it never runs. Start the work first,
+call `suppress_event()` last.
+
+Design rule for the real agent: the hold is only "wait for the scan and the employee's decision". In `warn` mode (default) the employee can always
+send the original; only `enforcement="block"` removes that option. If scanning fails, the employee sees what was not scanned and decides; the agent
+never releases silently.
+
+Status: typed text **feasible** in Claude Desktop (provisional for the other two apps until probed).
