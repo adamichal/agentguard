@@ -36,6 +36,14 @@ def foreground() -> tuple[str, str]:
     return exe_of(pid.value), buf.value
 
 
+def double_click_seconds() -> float:
+    return _u32.GetDoubleClickTime() / 1000.0
+
+
+def foreground_hwnd() -> int:
+    return _u32.GetForegroundWindow()
+
+
 def clipboard_has_files() -> bool:
     return bool(_u32.IsClipboardFormatAvailable(win32con.CF_HDROP))
 

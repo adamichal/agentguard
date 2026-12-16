@@ -199,7 +199,8 @@ class AgentService:
                 if o.file_id in sources and Path(o.path).is_relative_to(job_dir / "in"):
                     out_files.append(D.DesktopFile(path=sources[o.file_id]))        # employee chose "original"
                 else:
-                    dest = self.clean_dir / job_id / o.file_id / Path(o.path).name
+                    # one flat folder per job: a file dialog accepts several files only from ONE folder
+                    dest = _unique_path(self.clean_dir / job_id, Path(o.path).name)
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(o.path, dest)
                     out_files.append(D.DesktopFile(path=str(dest)))
@@ -272,6 +273,17 @@ class AgentService:
             return P.error(req.req_id, "response_too_large",
                            "The clean copy is too large for one Native Messaging message.")
         return resp
+
+
+def _unique_path(folder: Path, name: str) -> Path:
+    """folder/name, or folder/'stem (2).ext' when that name is taken (two files can clean to the same name)."""
+    candidate = folder / name
+    n = 2
+    while candidate.exists():
+        p = Path(name)
+        candidate = folder / f"{p.stem} ({n}){p.suffix}"
+        n += 1
+    return candidate
 
 
 def default_worker() -> SubprocessWorker:

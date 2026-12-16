@@ -34,6 +34,7 @@ SCAN_WAIT_SECONDS = 15 * 60      # employee review time + scan time
 VK_RETURN, VK_V = 0x0D, 0x56
 WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP = 0x100, 0x101, 0x104, 0x105
 LLKHF_INJECTED = 0x10
+WM_LBUTTONDOWN, WM_LBUTTONUP = 0x201, 0x202
 
 UNSCANNED_TITLE = "AgentGuard"
 UNSCANNED_TEXT = "AgentGuard לא הצליח לבדוק {what} ({why}).\n\nלשלוח בכל זאת, בלי בדיקה?"
@@ -211,18 +212,39 @@ class Flows:
 
 
 class Hook:
-    """Global keyboard hook. The filter must be fast: it only decides and starts a worker thread."""
+    """Global keyboard + mouse hooks. The filters must be fast: they only decide and start a worker thread.
 
-    def __init__(self, flows: Flows, targets: dict[str, str] = TARGETS):
-        self.flows, self.targets = flows, targets
+    Held: Enter in the chat window, Ctrl+V with files, and in the app's open-file dialog: Enter (focus on the
+    list / name box / Open), a click on Open, a double-click on a file.
+    """
+
+    def __init__(self, flows: Flows, dialog_flow=None, dialog_win=None, targets: dict[str, str] = TARGETS):
+        self.flows, self.dialog_flow, self.dialog_win, self.targets = flows, dialog_flow, dialog_win, targets
         self.busy = threading.Event()
         self.swallow_up: set[int] = set()
+        self.swallow_mouse_up = False
+        self.last_list_down: tuple[float, int, int] | None = None
         self.listener: keyboard.Listener | None = None
+        self.mouse_listener = None
 
-    def _target(self) -> str | None:
-        exe, cls = W.foreground()
-        return self.targets.get(exe) if cls == WINDOW_CLASS else None
+    # ---- shared
+    def _start(self, work) -> bool:
+        """Start the worker unless one is running. Returns whether it started (callers then suppress last)."""
+        if self.busy.is_set():
+            return False
+        self.busy.set()
+        threading.Thread(target=self._run, args=(work,), daemon=True).start()
+        return True
 
+    def _run(self, work) -> None:
+        try:
+            log.info("capture outcome: %s", work())
+        except Exception as exc:  # noqa: BLE001 - never leave a key swallowed without an answer
+            log.error("capture failed: %s", type(exc).__name__)
+        finally:
+            self.busy.clear()
+
+    # ---- keyboard
     def filter(self, msg, data) -> None:
         if data.flags & LLKHF_INJECTED or data.vkCode not in (VK_RETURN, VK_V):
             return
@@ -234,37 +256,76 @@ class Hook:
             return
         if msg not in (WM_KEYDOWN, WM_SYSKEYDOWN) or W.key_down(W.VK_MENU):
             return
-        app = self._target()
+        exe, cls = W.foreground()
+        app = self.targets.get(exe)
         if app is None:
             return
         ctrl, shift = W.key_down(W.VK_CONTROL), W.key_down(W.VK_SHIFT)
-        if vk == VK_RETURN and not ctrl and not shift:
-            log.info("Enter held in %s", app)
-            work = lambda: self.flows.on_enter(app)  # noqa: E731
-        elif vk == VK_V and ctrl and not shift and W.clipboard_has_files():
-            log.info("Ctrl+V with files on the clipboard in %s", app)
-            work = lambda: self.flows.on_paste_files(app)  # noqa: E731
-        else:
+        work = None
+        if cls == "#32770" and self.dialog_flow and vk == VK_RETURN and not ctrl and not shift:
+            info = self.dialog_win.inspect(W.foreground_hwnd())
+            if info is None or not self.dialog_win.focus_ok_for_enter(info):
+                return                                          # Cancel, address bar, filter list: untouched
+            log.info("Enter held in the open-file dialog of %s", app)
+            work = lambda: self.dialog_flow.on_open(app, info)  # noqa: E731
+        elif cls == WINDOW_CLASS:
+            if vk == VK_RETURN and not ctrl and not shift:
+                log.info("Enter held in %s", app)
+                work = lambda: self.flows.on_enter(app)  # noqa: E731
+            elif vk == VK_V and ctrl and not shift and W.clipboard_has_files():
+                log.info("Ctrl+V with files on the clipboard in %s", app)
+                work = lambda: self.flows.on_paste_files(app)  # noqa: E731
+        if work is None:
             return
         # suppress_event() raises, so start the work first and suppress last
-        if not self.busy.is_set():
-            self.busy.set()
+        if self._start(work):
             self.swallow_up.add(vk)
-            threading.Thread(target=self._run, args=(work,), daemon=True).start()
         self.listener.suppress_event()
 
-    def _run(self, work) -> None:
-        try:
-            outcome = work()
-            log.info("capture outcome: %s", outcome)
-        except Exception as exc:  # noqa: BLE001 - never leave the key swallowed without an answer
-            log.error("capture failed: %s", type(exc).__name__)
-        finally:
-            self.busy.clear()
+    # ---- mouse (only inside the app's open-file dialog)
+    def mouse_filter(self, msg, data) -> None:
+        if not self.dialog_flow or getattr(data, "flags", 0) & 1:      # LLMHF_INJECTED
+            return
+        if msg == WM_LBUTTONUP:
+            if self.swallow_mouse_up:
+                self.swallow_mouse_up = False
+                self.mouse_listener.suppress_event()
+            return
+        if msg != WM_LBUTTONDOWN:
+            return
+        exe, cls = W.foreground()
+        app = self.targets.get(exe)
+        if app is None or cls != "#32770":
+            return
+        info = self.dialog_win.inspect(W.foreground_hwnd())
+        if info is None:
+            return
+        x, y = data.pt.x, data.pt.y
+        inside = lambda r: r[0] <= x < r[2] and r[1] <= y < r[3]  # noqa: E731
+        act = False
+        if inside(self.dialog_win.rect(info.open_btn)):
+            act = True
+        elif info.listview and inside(self.dialog_win.rect(info.listview)):
+            now = time.time()
+            last = self.last_list_down
+            self.last_list_down = (now, x, y)
+            if last and now - last[0] <= W.double_click_seconds() and abs(x - last[1]) <= 6 and abs(y - last[2]) <= 6:
+                act = True                                       # the 2nd click of a double-click = "open"
+                self.last_list_down = None
+        if not act:
+            return
+        log.info("Open (click) held in the open-file dialog of %s", app)
+        if self._start(lambda: self.dialog_flow.on_open(app, info)):
+            self.swallow_mouse_up = True
+        self.mouse_listener.suppress_event()
 
     def run_forever(self) -> None:
+        from pynput import mouse
         self.listener = keyboard.Listener(win32_event_filter=self.filter)
         self.listener.start()
+        if self.dialog_flow:
+            self.mouse_listener = mouse.Listener(win32_event_filter=self.mouse_filter)
+            self.mouse_listener.start()
         self.listener.join()
 
 
@@ -277,9 +338,14 @@ def main() -> int:
     except OSError:
         pass
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
-    flows = Flows(AgentClient(), PynputKeys())
+    from agent.desktop import dialog as DLG
+    agent, keys = AgentClient(), PynputKeys()
+    flows = Flows(agent, keys)
+    ask = lambda what, why: W.message_box_yes_no(UNSCANNED_TITLE, DLG.UNSCANNED_TEXT.format(what=what, why=why))  # noqa: E731
+    dialog_flow = DLG.DialogFlow(agent, DLG.DialogWin(), ask, keys,
+                                 unresolved=lambda app, sent: flows._unresolved(app, "file", sent))
     log.info("desktop capture running for %s", ", ".join(sorted(TARGETS)))
-    Hook(flows).run_forever()
+    Hook(flows, dialog_flow, DLG.DialogWin()).run_forever()
     return 0
 
 
