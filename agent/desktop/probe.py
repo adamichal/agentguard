@@ -212,8 +212,7 @@ def cmd_dialoginfo(args) -> int:
             rows = [r for r in children(found[0]) if r[2] or r[0] in ("Edit", "ToolbarWindow32", "Button")]
             if rows != last:
                 last = rows
-                print("
---- dialog controls (class | ctrl id | text | visible) ---")
+                print("--- dialog controls (class | ctrl id | text | visible) ---")
                 for r in rows:
                     print(r)
         time.sleep(1.0)
