@@ -1,76 +1,57 @@
-# Extension ↔ agent protocol: Shai's change, what it means, and what May built
+# Extension <-> agent protocol: where we are, and what May built
 
-Written 16.12.2026 by May. Read this if you work on the extension (Shai), the vault (Michal),
-the detector/planner (Agam) or the server (Shai). Plain language, no code needed.
+Written 16.12.2026 by May, updated the same evening. Read this if you work on the extension (Shai), the vault
+(Michal), the detector/planner (Agam) or the server (Shai). Plain language, no code needed.
 
-## 1. What changed
+## 1. The protocol is `nm.py` again (history, so nobody is confused)
 
-Until now the contract said the extension talks to the agent with **about 10 message types**
-(`contracts/agentguard_contracts/nm.py`: `hello`, `hello_ack`, `scan_text`, `scan_files_begin`, `file_chunk`,
-`progress`, `verdict`, `cancel`, `restore_text`, `restored`, `error`), files travelling in 512 KB chunks.
+- Morning of 16.12: Shai's branch had `extension/agentcontract.js` with ONE request/response pair (`scan_request` /
+  `scan_response`, files inline as base64). May first built the agent on that, and wrote Shai five requests about it
+  (answers over 1 MB, the 60 s timeout, `conversation_id`, dropping one file, a restore message).
+- 12:06 the same day Shai pushed "match to nm.py": the extension now mirrors the frozen `contracts/.../nm.py`
+  (hello, scan_text, scan_files_begin + file_chunk, progress, verdict + file_chunk, restore_text, error), and her branch
+  has an example host (`mock_agent/nm_host/`) and an end-to-end test. Those five requests are therefore **withdrawn**: nm.py
+  already covers them (chunked files, progress heartbeats, per-file verdicts, restore).
+- **Now:** the agent implements `nm.py` (`agent/nm_relay/session.py`). The old `scan_request` path still exists in the
+  service for old builds and tests but nothing should use it; it can be deleted after the integration day.
 
-Shai replaced it (`extension/agentcontract.js`, branch `shay_extension`) with **one request and one answer**:
+## 2. What the agent does for the extension (the checklist from Shai, all covered by tests)
 
-| | Frozen `nm.py` (v1.0) | Shai's `agentcontract.js` (now used) |
-|---|---|---|
-| Send text | `scan_text` | `scan_request` (`text`) |
-| Send files | `scan_files_begin` + `file_chunk`* | the same `scan_request` (`files[]`, base64 inline) |
-| Answer | `progress`* then `verdict` + `file_chunk`* | one `scan_response` (`decision`, `text`, `files[]`, `job_id`) |
-| Failure | `error` | `agent_error` (`code`, `message`) |
-| Handshake / policy sites | `hello` → `hello_ack` | none (sites live in `sites.js`) |
-| Restore AI answer | `restore_text` → `restored` | none yet |
+| The extension depends on | Agent |
+|---|---|
+| Framing: 4-byte native-endian length + UTF-8 JSON, 1 MB per message to the extension | `agent/nm_relay/framing.py`; the relay refuses to forward a bigger message and answers an `error` instead |
+| Binary stdin/stdout on Windows, nothing else on stdout | `relay.py` sets binary mode and points `sys.stdout` at stderr, so a stray `print` cannot corrupt the stream |
+| `verdict` first, then `file_chunk`s with the same `req_id`, NEW `file_id`s for clean files | yes |
+| `seq` from 0 in order, at most 512 KB raw per chunk, an empty file = one empty chunk | yes (`chunking.py`) |
+| `hello` -> `hello_ack` with the same `req_id` | yes: policy version and the site list come from the policy |
+| `cancel`: no reply, may arrive after the request finished | silently ignored; a cancel during a scan drops the answer |
+| Requests may run in parallel | one session per connection, one thread per request; the approval windows queue (one per channel) |
+| A request with text always gets `text` back (clean or original); `null` only for file-only requests | yes; on cancel the ORIGINAL text is returned so the box is not emptied |
+| `progress` at least once a minute, else the extension gives up and sends nothing | sent immediately, at every stage change, and every 15 s while the employee reviews (`waiting_for_employee`) |
+| Errors always as `error` with `ErrorInfo` and the request's `req_id` | yes; no content in any message; the relay answers `agent_unavailable` when the agent is not running |
+| Only text, pdf, docx, xlsx arrive | other types are reported as `unsupported_type` to the employee, never released silently |
 
-May agreed to this: it is simpler and one Send = one request = one job. The agent now speaks
-Shai's protocol (`agent/nm_relay/protocol.py` is a 1:1 copy as Pydantic models).
-
-## 2. Is it good for the agent? Yes, with 5 additions
-
-The core shape works. But five things break or are missing. **Shai, please look at these.**
-Each is optional-field based, so the current extension keeps working until you adopt them.
-
-1. **Answers over 1 MB.** Chrome drops any message from the host to the extension larger than 1 MB.
-   A clean PDF/Word copy as base64 inside one `scan_response` can easily pass that.
-   *Today:* the agent returns `agent_error` / `response_too_large` (fail-safe: nothing is sent).
-   *Proposal:* for large files send the file entries with `data_b64: ""` plus `chunks: N`, followed by
-   `file_chunk` messages `{v, type:"file_chunk", req_id, file_index, seq, data_b64}` (the frozen
-   `nm.py` already had this idea). The extension reassembles before attaching.
-2. **The 60 s timeout.** `AGENT_TIMEOUT_MS = 60000` in `content.js` includes the time the employee
-   spends in the approval window. If the employee reads for 2 minutes the extension gives up and does
-   not send, though the agent is fine. *Proposal:* raise it to about 10 minutes, or let the agent send
-   `{type:"progress", req_id, stage}` heartbeats that restart the timer. The agent itself cancels a
-   review after 10 minutes and logs a `timeout` event.
-3. **`conversation_id` (Michal's contract 1.1).** Per-conversation pseudonyms (same person = same token
-   in one chat) need the chat id from the page URL. Add optional `conversation_id: string` to
-   `scan_request` ("new:<uuid>" per tab before the site assigns an id). Without it the agent falls back to
-   one scope per message, so tokens differ between messages. The agent already reads the field.
-4. **Dropping one file.** `isResponse` requires `files.length == request.files.length` on `release`.
-   The employee can choose "don't send this file". *Today:* the agent treats "drop" as cancel for the
-   whole message (the window hides the drop button). *Proposal:* allow fewer files on `release` and add
-   `dropped: [names]` so the extension can tell the user.
-5. **Restoring the AI answer** (demo scenario 5). Add `restore_request {req_id, text, conversation_id?}`
-   → `restore_response {req_id, text, replaced}`. The agent will serve it from Michal's vault.
-
-Two smaller points: (a) `file_type` is derived from the file name, so the extension does not need to
-send it; (b) there is no `cancel` message for "the user pressed Stop while the window was open" — not
-needed for the demo.
+Also: a file the employee drops is simply missing from `verdict.files` (nm.py allows it), so the window offers "don't send this file"
+in the browser too.
 
 ## 3. What this means for others
 
-- **Shai:** items 1–5 above. Also: `agentcontract.js` is now *the* contract. `nm.py` should be updated to
-  match in one PR (needs your, Michal's and May's approval; mocks and examples in the same PR, per our rules).
-  Until then `nm.py` is outdated and nobody should build on it. I did not touch `contracts/`.
-- **Michal:** conversation scope is supported end to end on the agent side (reads `conversation_id`,
-  uses `engine.vault.scopes.scope_for`). Not done yet: `rebind_scope` when a "new:<uuid>" chat gets its
-  real id, because the protocol cannot say "this tab's old temporary id was X". Suggestion: the extension
-  sends `previous_conversation_id` once, when the URL changes.
-- **Agam:** the agent calls `Detector.detect` and `Planner.plan` / `apply_text` through the frozen
-  interfaces. Until your code is in `main`, the agent runs on `MockDetector` / `MockPlanner`
-  (`mocks/mock_engine.py`). To switch: `agent/pipeline/assembly.py`, two marked lines.
-  Two behaviours worth knowing: file *names* are detected and planned too (the name is passed as an extra
-  segment with id `<file_id>:name`), and `HIDDEN_CONTENT` findings are expected to have **no** op
-  (they are removed by `EditPlan.strip_hidden`).
+- **Shai:** nothing blocks you. To try the extension with the real agent you need (a) the agent running
+  (`python -m agent --mock` for now), (b) the native host registered for Chrome with the pinned extension id:
+  `python -m agent register --dev --extension-id <32 letters a-p>` (writes HKCU keys + a .bat that runs the relay from source;
+  `python -m agent unregister` removes them). If you use your own `register_host.ps1`, point it at that .bat.
+  Still missing in the extension (your list): showing what was detected (FR-13), error types, restore, confirmation to send the
+  original when a scan fails (NFR-06): the agent already supports the employee choosing "original" in its own window.
+  Please confirm the enrollment request/response shape at the top of `agent/pipeline/enroll.py`.
+- **Michal:** `conversation_id` is read from the message when present (your contract 1.1 adds it to `scan_text`,
+  `scan_files_begin` and `restore_text`), and `restore_text` uses it. Not done: `rebind_scope` for a new chat that gets its real id
+  (the protocol cannot say which temporary id it replaces). Suggestion: the extension sends `previous_conversation_id` once.
+- **Agam:** the agent calls `Detector.detect` and `Planner.plan` / `apply_text` through the frozen interfaces. Until your code is in
+  `main` the agent runs on `MockDetector` / `MockPlanner` (`mocks/mock_engine.py`); to switch edit the two marked lines in
+  `agent/pipeline/assembly.py`. File *names* are detected and planned too (an extra segment `<file_id>:name`), and `HIDDEN_CONTENT`
+  findings are expected to have **no** op (removed by `EditPlan.strip_hidden`).
 
-## 4. What May built (state on 16.12, branch `may/agent-core`, nothing pushed)
+## 4. What May built (first state on 16.12, branch `may/agent-core`, nothing pushed)
 
 Everything runs against mocks and Michal's real adapters/vault. `pytest agent tests/contract` → all green.
 
@@ -83,7 +64,7 @@ agent/pipeline/   engine.py       Engine.scan / finalize over FileAdapter + Dete
                   worker.py       window runs in a child process; crash or X = cancel
                   pipe_server.py  agent side of \\.\pipe\agentguard-<user> (single instance)
                   assembly.py     wiring: real pdf/docx adapters + encrypted vault; mocks for Agam's parts
-agent/nm_relay/   relay.py        Chrome stdin/stdout ↔ pipe; framing.py; protocol.py (Shai's contract)
+agent/nm_relay/   relay.py        Chrome stdin/stdout ↔ pipe; framing.py; session.py (the nm.py protocol), chunking.py; protocol.py = the old request/response pair, deprecated
 agent/worker_ui/  index.html      Hebrew RTL window: severity order, banners, toggle/edit, per-item action, "אשר הכול"
 mocks/mock_engine.py              MockEngine / MockDetector / MockPlanner
 ```
@@ -130,7 +111,7 @@ Added since section 4 (all on `may/agent-core`, tests green: `pytest agent tests
   **not built yet**). Needs from Shai: the pinned extension id (the `key` field in her `manifest.json`).
 - **Tray** (`agent/tray.py`): green = active, yellow = scanning n of m, red = desktop protection off; menu: restore window
   (Michal's panel), open data folder, quit.
-- **Progress**: the engine reports items done/total (tray tooltip). The browser protocol has no progress message (see section 2, item 2).
+- **Progress**: the engine reports items done/total (tray tooltip); the browser gets nm.py `progress` messages (section 2).
 
 Still open: run the packaged build and the installer on the test machine; live checks of the dialog in the two ChatGPT apps,
 multi-file selection, Save dialogs, Cancel/address bar/folder cases; a window page to enter the enrollment code in the installer;

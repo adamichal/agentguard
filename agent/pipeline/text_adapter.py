@@ -43,7 +43,10 @@ class TextFileAdapter:
         clean, check, hidden_removed = ops.apply_to_segments(extract.segments, plan)
         out_path = Path(out_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(newline.join(s.text for s in clean), encoding="utf-8", newline="")
+        body = newline.join(s.text for s in clean)
+        if raw.endswith(("\n", "\r")):  # splitlines() drops the last line break: keep it
+            body += newline
+        out_path.write_text(body, encoding="utf-8", newline="")
         removed = ops.removed_values(extract, plan, check.ok_ops)
         again = self.extract(out_path, extract.file_id)
         residues = ops.find_residues(again.segments, removed)

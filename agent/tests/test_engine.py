@@ -156,3 +156,12 @@ def test_cleanup_removes_output(engine, policy, tmp_path):
     engine.cleanup(job.job_id)
     import os
     assert not os.path.exists(res.files[0].path)
+
+
+def test_text_file_keeps_its_trailing_newline_and_line_endings(engine, policy, tmp_path):
+    NL, CR = "\n", "\r"
+    for content in ("a" + NL + "b " + VALID_ID + NL, "a" + CR + NL + "b " + VALID_ID + CR + NL, "no newline " + VALID_ID):
+        job = make_job(tmp_path, files=[("n.txt", content.encode("utf-8"))])
+        res = engine.finalize(job, engine.scan(job, policy), approve(job))
+        out = open(res.files[0].path, encoding="utf-8", newline="").read()
+        assert out == content.replace(VALID_ID, "ID_001")

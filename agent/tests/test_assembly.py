@@ -20,10 +20,12 @@ def test_headless_mock_agent_roundtrip_and_event_log(home):
     server = PipeServer(svc, config.pipe_address(), config.pipe_family(), config.pipe_authkey()).start()
     try:
         c = Client(config.pipe_address(), family=config.pipe_family(), authkey=config.pipe_authkey())
-        c.send_bytes(json.dumps({"v": 1, "type": "scan_request", "req_id": "q1", "app": "claude",
-                                 "text": "ת\"ז 123456782", "files": []}).encode())
-        reply = json.loads(c.recv_bytes())
-        assert reply["type"] == "scan_response" and "123456782" not in reply["text"]
+        c.send_bytes(json.dumps({"v": 1, "type": "scan_text", "req_id": "q1", "app": "claude",
+                                 "text": "ת\"ז 123456782"}).encode())
+        replies = []
+        while not replies or replies[-1]["type"] != "verdict":
+            replies.append(json.loads(c.recv_bytes()))
+        assert [r["type"] for r in replies][-1] == "verdict" and "123456782" not in replies[-1]["text"]
     finally:
         server.stop()
     lines = (home / "events.jsonl").read_text(encoding="utf-8").splitlines()
@@ -56,4 +58,4 @@ def test_relay_binary_as_chrome_starts_it(home):
     reply = json.loads(p.stdout.read(n))
     p.stdin.close()
     p.wait(10)
-    assert reply["code"] == "agent_unavailable" and reply["req_id"] == "z"
+    assert reply["error"]["code"] == "agent_unavailable" and reply["req_id"] == "z"

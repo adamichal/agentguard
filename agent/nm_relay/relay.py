@@ -27,6 +27,12 @@ def _req_id(raw: bytes) -> str:
         return ""
 
 
+def nm_error(req_id: str, code: str, message: str) -> dict:
+    """An nm.py `error` message (ErrorInfo codes only: agent_unavailable, internal, ...)."""
+    return {"v": 1, "type": "error", "req_id": req_id,
+            "error": {"code": code, "message": message, "retriable": code == "agent_unavailable"}}
+
+
 class Relay:
     def __init__(self, stdin: BinaryIO, stdout: BinaryIO, address: str, family: str, authkey: bytes):
         self.stdin, self.stdout = stdin, stdout
@@ -38,14 +44,14 @@ class Relay:
     # -- to Chrome
     def _write(self, payload: bytes) -> None:
         if len(payload) > P.HOST_TO_EXTENSION_LIMIT:
-            payload = dumps(P.error(_req_id(payload), "response_too_large",
-                                    "The reply is larger than the 1 MB Native Messaging limit.").model_dump())
+            payload = dumps(nm_error(_req_id(payload), "internal",
+                                     "The reply is larger than the 1 MB Native Messaging limit."))
         with self._out_lock:
             self.stdout.write(encode_frame(payload))
             self.stdout.flush()
 
     def _error(self, raw: bytes, code: str, message: str) -> None:
-        self._write(dumps(P.error(_req_id(raw), code, message).model_dump()))
+        self._write(dumps(nm_error(_req_id(raw), code, message)))
 
     # -- to the agent
     def _connect(self):
@@ -90,6 +96,7 @@ class Relay:
 
 def main() -> int:
     stdin, stdout = sys.stdin.buffer, sys.stdout.buffer
+    sys.stdout = sys.stderr                            # stdout is the protocol channel: a stray print() would corrupt it
     if sys.platform == "win32":                    # binary mode, or Windows rewrites \n and breaks frames
         import msvcrt, os
         msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)

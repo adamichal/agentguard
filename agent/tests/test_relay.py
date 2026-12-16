@@ -49,7 +49,8 @@ def test_agent_down_gives_agent_unavailable():
     addr, fam = address()
     _, out = run_relay(addr, fam, [{"v": 1, "type": "scan_request", "req_id": "abc"}])
     (reply,) = frames(out.getvalue())
-    assert reply["type"] == "agent_error" and reply["code"] == "agent_unavailable" and reply["req_id"] == "abc"
+    assert reply["type"] == "error" and reply["error"]["code"] == "agent_unavailable" and reply["req_id"] == "abc"
+    assert reply["error"]["retriable"] is True
 
 
 def test_wrong_authkey_is_refused_not_hung(tmp_path, engine):
@@ -58,7 +59,7 @@ def test_wrong_authkey_is_refused_not_hung(tmp_path, engine):
     server = PipeServer(svc, addr, fam, KEY).start()
     try:
         _, out = run_relay(addr, fam, [req("hi")], key=b"x" * 32)
-        assert frames(out.getvalue())[0]["code"] == "agent_unavailable"
+        assert frames(out.getvalue())[0]["error"]["code"] == "agent_unavailable"
     finally:
         server.stop()
 
@@ -68,16 +69,19 @@ def test_end_to_end_through_the_pipe(tmp_path, engine):
     svc, rep = make_service(tmp_path, engine)
     server = PipeServer(svc, addr, fam, KEY).start()
     try:
-        stdin = io.BytesIO(encode_frame(dumps(req("ת\"ז 123456782"))))
+        msgs = [{"v": 1, "type": "hello", "req_id": "h", "ext_version": "1", "browser": "chrome"},
+                {"v": 1, "type": "scan_text", "req_id": "s", "app": "claude", "text": "ת\"ז 123456782"}]
+        stdin = io.BytesIO(b"".join(encode_frame(dumps(m)) for m in msgs))
         stdout = io.BytesIO()
-        relay = Relay(stdin, stdout, addr, fam, KEY)
-        relay.run()
-        for _ in range(100):                      # replies arrive on the pump thread
-            if stdout.getvalue():
+        Relay(stdin, stdout, addr, fam, KEY).run()
+        for _ in range(200):                      # replies arrive on the pump thread
+            if any(r["type"] == "verdict" for r in frames(stdout.getvalue())):
                 break
             threading.Event().wait(0.05)
-        (reply,) = frames(stdout.getvalue())
-        assert reply["type"] == "scan_response" and reply["text"] == "ת\"ז ID_001"
+        replies = frames(stdout.getvalue())
+        verdict = [r for r in replies if r["type"] == "verdict"][0]
+        assert verdict["decision"] == "release" and verdict["text"] == "ת\"ז ID_001" and verdict["req_id"] == "s"
+        assert [r["type"] for r in replies if r["req_id"] == "h"] == ["hello_ack"]
         assert rep.events[0].event_type == "risk_remediated"
     finally:
         server.stop()
@@ -99,4 +103,4 @@ def test_reply_over_1mb_becomes_error():
     relay = Relay(io.BytesIO(), out, "x", "AF_PIPE", KEY)
     relay._write(dumps({"v": 1, "type": "scan_response", "req_id": "big", "pad": "a" * (1024 * 1024)}))
     (reply,) = frames(out.getvalue())
-    assert reply["code"] == "response_too_large" and reply["req_id"] == "big"
+    assert reply["type"] == "error" and reply["req_id"] == "big" and reply["error"]["code"] == "internal"

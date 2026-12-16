@@ -7,6 +7,8 @@ import json
 import threading
 from multiprocessing.connection import Client, Listener
 
+from agent.nm_relay.session import NM_TYPES, NmSession
+
 from .service import AgentService
 
 
@@ -53,23 +55,31 @@ class PipeServer:
     def _serve(self, conn) -> None:
         send_lock = threading.Lock()
 
-        def answer(raw: bytes) -> None:
-            try:
-                message = json.loads(raw)
-            except ValueError:
-                message = {}
+        def send(obj: dict) -> None:
+            data = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            with send_lock:
+                conn.send_bytes(data)        # raises OSError when the relay is gone; callers cope
+
+        session = NmSession(self.service, send)
+
+        def answer(message: dict) -> None:           # one request, one reply (desktop capture + legacy messages)
             reply = self.service.handle(message)
-            data = json.dumps(reply, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             try:
-                with send_lock:
-                    conn.send_bytes(data)
+                send(reply)
             except OSError:
-                pass            # relay is gone (tab closed): nothing is sent, the original stays unsent
+                pass                                 # relay is gone (tab closed): nothing is sent, the original stays unsent
 
         try:
             while True:
                 raw = conn.recv_bytes()
-                threading.Thread(target=answer, args=(raw,), daemon=True).start()
+                try:
+                    message = json.loads(raw)
+                except ValueError:
+                    message = {}
+                if isinstance(message, dict) and message.get("type") in NM_TYPES:
+                    session.handle(message)          # never blocks: scans run on their own threads
+                else:
+                    threading.Thread(target=answer, args=(message,), daemon=True).start()
         except (EOFError, OSError):
             pass
         finally:

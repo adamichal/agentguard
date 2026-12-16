@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import base64
 import json
+from dataclasses import dataclass, field
+from typing import Callable
 import mimetypes
 import shutil
 import threading
@@ -38,6 +40,31 @@ from agent.worker_ui.decision import enforce_block_mode
 from .worker import SubprocessWorker, Worker, cancel_decision
 
 _SUFFIX_TYPES = {".pdf": FileType.PDF, ".docx": FileType.DOCX, ".xlsx": FileType.XLSX}
+
+
+@dataclass
+class InFile:
+    name: str
+    mime: str
+    file_type: FileType
+    data: bytes
+
+
+@dataclass
+class OutFile:
+    name: str
+    mime: str
+    file_type: FileType
+    data: bytes
+
+
+@dataclass
+class NmOutcome:
+    decision: str                       # release | cancel | error
+    text: str | None = None
+    files: list[OutFile] = field(default_factory=list)
+    error: ErrorInfo | None = None
+    job_id: str = ""
 
 
 class NullReporter:
@@ -93,11 +120,16 @@ class AgentService:
         return reply.model_dump()
 
     # ------------------------------------------------------------------ one job
-    def _run_job(self, job: Job, policy, allow_drop: bool):
-        """The shared core: scan -> window (if needed) -> finalize -> events. Returns (result, decision)."""
+    def _run_job(self, job: Job, policy, allow_drop: bool, stage: Callable[[str], None] | None = None):
+        """The shared core: scan -> window (if needed) -> finalize -> events. Returns the JobResult.
+        `stage` is told "scanning" / "waiting_for_employee" / "preparing" (the extension shows them and needs
+        a sign of life at least once a minute)."""
+        note = stage or (lambda _s: None)
+        note("scanning")
         scan = self.engine.scan(job, policy)
         timed_out = False
         if scan.needs_review:
+            note("waiting_for_employee")
             decision = self.worker.review(job, scan, policy, {"allow_drop": allow_drop})
             timed_out = bool(getattr(self.worker, "last_timed_out", False))
             decision = enforce_block_mode(decision, scan, policy.enforcement,
@@ -107,6 +139,7 @@ class AgentService:
         else:
             decision = WorkerDecision(job_id=job.job_id, action="approve",
                                       decided_at=datetime.now(timezone.utc))
+        note("preparing")
         result = self.engine.finalize(job, scan, decision)
         self._report(job, scan, decision, result, policy, timed_out)
         return result
@@ -157,6 +190,70 @@ class AgentService:
                 self.reporter.report(ev)
         except Exception:  # noqa: BLE001 - reporting must never block or break the user's send
             pass
+
+    # ------------------------------------------------------------------ Native Messaging (nm.py) entry points
+    def scan_for_nm(self, app: str, text: str | None, files: list[InFile], conversation_id: str | None = None,
+                    on_stage: Callable[[str], None] | None = None) -> NmOutcome:
+        """One extension request (text and/or files already assembled in memory). Blocks until the employee decided."""
+        channel = "desktop" if app.endswith("_desktop") else "web"
+        try:
+            return self.queues.submit(channel, lambda: self._process_nm(app, text, files, conversation_id,
+                                                                        on_stage)).result()
+        except Exception as exc:  # noqa: BLE001
+            return NmOutcome("error", error=ErrorInfo(code="internal", message=f"{type(exc).__name__} in the agent"))
+
+    def _process_nm(self, app, text, files, conversation_id, on_stage) -> NmOutcome:
+        policy = self.policies.current()
+        job_id = str(uuid.uuid4())
+        job_dir = self.work_dir / job_id
+        try:
+            jfiles: list[JobFile] = []
+            for f in files:
+                file_id = str(uuid.uuid4())
+                path = job_dir / "in" / f"{file_id}{Path(f.name).suffix.lower()}"     # never trust the page's name as a path
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(f.data)
+                jfiles.append(JobFile(file_id=file_id, name=f.name, file_type=f.file_type,
+                                      size=len(f.data), path=str(path)))
+            scope = scope_for(policy.pseudonym_scope, app=app, conversation_id=conversation_id, job_id=job_id)
+            extra = {"conversation_id": conversation_id} if "conversation_id" in Job.model_fields else {}
+            job = Job(job_id=job_id, channel="desktop" if app.endswith("_desktop") else "web", app=app,
+                      text=text or None, files=jfiles, scope_id=scope,
+                      created_at=datetime.now(timezone.utc), **extra)
+            result = self._run_job(job, policy, allow_drop=True, stage=on_stage)
+            if result.status == "error":
+                return NmOutcome("error", error=result.error or ErrorInfo(code="internal", message="scan failed"),
+                                 job_id=job_id)
+            if result.status == "cancelled":
+                return NmOutcome("cancel", text=text, job_id=job_id)      # the original text goes back: the box is not emptied
+            by_id = {j.file_id: j for j in jfiles}
+            out = [OutFile(o.name, mimetypes.guess_type(o.name)[0] or "application/octet-stream",
+                           by_id[o.file_id].file_type, Path(o.path).read_bytes()) for o in result.files]
+            text_out = None if text is None else (result.text if result.text is not None else text)
+            return NmOutcome("release", text=text_out, files=out, job_id=job_id)
+        except Exception as exc:  # noqa: BLE001
+            return NmOutcome("error", error=ErrorInfo(code="internal", message=f"{type(exc).__name__} in the agent"))
+        finally:
+            self.engine.cleanup(job_id)
+            shutil.rmtree(job_dir, ignore_errors=True)
+
+    def restore(self, text: str, app: str | None = None, conversation_id: str | None = None) -> tuple[str, int]:
+        """Put the real values back into an AI answer (the vault does the work; nothing leaves the PC)."""
+        from engine.vault.scopes import DEVICE_SCOPE, conversation_scope
+        vault, mode = self.engine.vault, self.policies.current().pseudonym_scope
+        try:
+            if mode == "device":
+                res = vault.restore(text, DEVICE_SCOPE)
+            elif mode == "conversation" and conversation_id and app:
+                res = vault.restore(text, conversation_scope(app, conversation_id))
+            else:
+                auto = getattr(vault, "restore_auto", None)          # job scope or unknown chat: pick by the tokens
+                if auto is None:
+                    return text, 0
+                res = auto(text)[0]
+            return res.text, res.replaced
+        except Exception:  # noqa: BLE001 - never lose the AI's answer because restoring failed
+            return text, 0
 
     # ------------------------------------------------------------------ desktop channel
     def _handle_desktop(self, message: dict) -> dict:

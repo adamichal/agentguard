@@ -1,4 +1,7 @@
-"""Extension <-> agent messages, as in Shai's extension/agentcontract.js (AgentContract v1).
+"""DEPRECATED (16.12): the first agentcontract.js request/response pair. The extension now speaks nm.py; see session.py.
+Kept only for old builds and tests until the integration day.
+
+Extension <-> agent messages, as in Shai's earlier extension/agentcontract.js (AgentContract v1).
 
   scan_request  { v, type, req_id, app, text, files: [{name, mime, size, data_b64}] }
   scan_response { v, type, req_id, decision: release|cancel, text, files, job_id }
