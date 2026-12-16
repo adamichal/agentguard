@@ -104,7 +104,7 @@ Design rule for the real agent: the hold is only "wait for the scan and the empl
 send the original; only `enforcement="block"` removes that option. If scanning fails, the employee sees what was not scanned and decides; the agent
 never releases silently.
 
-Status: typed text **feasible** in Claude Desktop (provisional for the other two apps until probed).
+Status: typed text **feasible** in Claude Desktop and in the new ChatGPT app; ChatGPT Classic still to test.
 
 ## New ChatGPT app (package OpenAI.Codex, `chatgpt.exe`), 16.12.2026
 
@@ -115,7 +115,7 @@ Status: typed text **feasible** in Claude Desktop (provisional for the other two
 | Attach: file dialog | **Seen.** `#32770` dialog owned by the app; "File name" box readable (it held a bare name again, not a full path). |
 | Attach: Explorer copy + Ctrl+V | **Seen.** File list on the clipboard (extension, size) and Ctrl+V with `chatgpt.exe` in front. |
 | Attach: drag from Explorer | **Seen only heuristically** (press in `explorer.exe`, release over `chatgpt.exe`); cannot be stopped. |
-| Typed text (hold Enter, read, replace, send) | **Not tested yet in this app.** |
+| Typed text (hold Enter, read, replace, send) | **Works** (May's run, 11:21): `my id is 123456782` → 18 chars read, 9 changed, pasted back, Enter re-sent in 0.32 s. Enter in other apps (terminal) was ignored. What the app displayed was not pasted back into the log, so receipt is confirmed by the full cycle log only. |
 | ChatGPT Classic (`ChatGPT Classic.exe`, package OpenAI.ChatGPT-Desktop) | Installed, **not probed yet.** It is the plain chat app, so it may be the one C2's employees use. |
 
 Both OpenAI apps come from the official Store listings (IDs 9PLM9XGG6VKS and 9NT1R1C2HH7J, per OpenAI's own docs); the first is the new
