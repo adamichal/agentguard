@@ -120,14 +120,29 @@ class Capture:
             self.kb.tap(key)
 
     def _process(self) -> None:
+        """Runs on its own thread. Every step is logged (names of steps only, never content)."""
         t0 = time.time()
-        saved = _clipboard_text()
+        step = "start"
+        saved = None
+        sent = False
+        done = threading.Event()
+
+        def watchdog():
+            if not done.wait(8):
+                self.log(f"STUCK      worker has been at step '{step}' for 8s")
+        threading.Thread(target=watchdog, daemon=True).start()
         try:
+            step = "save clipboard"
+            saved = _clipboard_text()
+            step = "set marker"
             marker = f"​AG-{time.time_ns()}​"           # detects "copy did not happen"
             _set_clipboard_text(marker)
+            step = "ctrl+a"
             self._hotkey("a")
             time.sleep(0.05)
+            step = "ctrl+c"
             self._hotkey("c")
+            step = "wait for copy"
             text = None
             for _ in range(30):
                 time.sleep(0.05)
@@ -137,24 +152,40 @@ class Capture:
                     break
             if text is None or not text.strip() or len(text) > MAX_BOX_CHARS:
                 why = "box not readable" if not text else f"{len(text)} chars (not the chat box?)"
-                self.log(f"FAIL-SAFE  Enter NOT sent: {why}")
-                return
-            cleaned = clean_demo(text)
-            if cleaned != text:
-                _set_clipboard_text(cleaned)
-                self._hotkey("v")
-                time.sleep(0.2)
-                self.log(f"REPLACED   {len(text)} chars read, {sum(a != b for a, b in zip(text, cleaned))} "
-                         f"characters changed, pasted back")
+                self.log(f"UNSCANNED  {why}; prototype lets Enter through (the real agent shows the employee a window)")
             else:
-                self.log(f"UNCHANGED  {len(text)} chars read, nothing to clean")
+                cleaned = clean_demo(text)
+                if cleaned != text:
+                    step = "paste clean text"
+                    _set_clipboard_text(cleaned)
+                    self._hotkey("v")
+                    time.sleep(0.2)
+                    self.log(f"REPLACED   {len(text)} chars read, {sum(a != b for a, b in zip(text, cleaned))} "
+                             f"characters changed, pasted back")
+                else:
+                    self.log(f"UNCHANGED  {len(text)} chars read, nothing to clean")
+            step = "restore clipboard"
             _set_clipboard_text(saved)
             saved = None
+            step = "send enter"
             self.kb.tap(keyboard.Key.enter)                       # injected: passes our own filter
+            sent = True
             self.log(f"ENTER SENT  after {time.time() - t0:.2f}s")
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"ERROR      {type(exc).__name__} at step '{step}'")
         finally:
+            done.set()
             if saved is not None:
-                _set_clipboard_text(saved)
+                try:
+                    _set_clipboard_text(saved)
+                except Exception:  # noqa: BLE001
+                    pass
+            if not sent:                                          # never leave the employee stuck
+                try:
+                    self.kb.tap(keyboard.Key.enter)
+                    self.log("ENTER RELEASED after a failure (prototype only)")
+                except Exception:  # noqa: BLE001
+                    pass
             self.busy.clear()
 
 
