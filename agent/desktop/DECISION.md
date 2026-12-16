@@ -105,3 +105,18 @@ send the original; only `enforcement="block"` removes that option. If scanning f
 never releases silently.
 
 Status: typed text **feasible** in Claude Desktop (provisional for the other two apps until probed).
+
+## New ChatGPT app (package OpenAI.Codex, `chatgpt.exe`), 16.12.2026
+
+| Check | Result |
+|---|---|
+| Framework | Electron (`Chrome_WidgetWin_1`), like Claude Desktop. |
+| UI Automation | Same as Claude: only the outer window (16 controls, caption buttons, one empty `RootWebArea`); no input box. Typed text must use the keyboard-hook + clipboard method. |
+| Attach: file dialog | **Seen.** `#32770` dialog owned by the app; "File name" box readable (it held a bare name again, not a full path). |
+| Attach: Explorer copy + Ctrl+V | **Seen.** File list on the clipboard (extension, size) and Ctrl+V with `chatgpt.exe` in front. |
+| Attach: drag from Explorer | **Seen only heuristically** (press in `explorer.exe`, release over `chatgpt.exe`); cannot be stopped. |
+| Typed text (hold Enter, read, replace, send) | **Not tested yet in this app.** |
+| ChatGPT Classic (`ChatGPT Classic.exe`, package OpenAI.ChatGPT-Desktop) | Installed, **not probed yet.** It is the plain chat app, so it may be the one C2's employees use. |
+
+Both OpenAI apps come from the official Store listings (IDs 9PLM9XGG6VKS and 9NT1R1C2HH7J, per OpenAI's own docs); the first is the new
+coding-oriented app, the second is the classic chat app.
