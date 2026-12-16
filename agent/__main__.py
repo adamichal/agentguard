@@ -32,6 +32,16 @@ def main(argv: list[str] | None = None) -> int:
         print("AgentGuard is already running for this user.", file=sys.stderr)
         return 2
     service.policies.start()
+    service.purge_expired_clean_copies()
+
+    def hourly_purge():
+        service.purge_expired_clean_copies()
+        timer = threading.Timer(3600, hourly_purge)
+        timer.daemon = True
+        timer.start()
+    first = threading.Timer(3600, hourly_purge)
+    first.daemon = True
+    first.start()
     server.start()
     logging.info("AgentGuard agent listening on %s (policy source: %s)",
                  config.pipe_address(), service.policies.source)

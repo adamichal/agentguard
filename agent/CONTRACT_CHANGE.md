@@ -103,6 +103,11 @@ python -m venv .venv && .venv\Scripts\pip install -r requirements.txt -e contrac
 ```
 
 Decisions I made that you may want to veto:
+- **Clean copies of desktop files are kept for 7 days** (`%LOCALAPPDATA%\AgentGuard\clean`), not deleted right after
+  the paste as CLAUDE.md says. Reason (found 16.12 in a live test): Claude Desktop and the new ChatGPT attach files *by path*
+  and the team reuses the same file across chats, so a deleted clean copy cannot be opened. 7 days = Michal's
+  `mapping_retention_days`, after which the tokens cannot be restored anyway. The clean copy holds only pseudonyms;
+  originals and scan copies are still deleted at once. Needs May's and the CISO's approval before the pilot.
 - Pipe security uses a per-user secret key file (`%LOCALAPPDATA%\AgentGuard\pipe.key`) with
   `multiprocessing.connection`, not an explicit Windows ACL. Stricter ACL is possible later with pywin32.
 - The approval window is a separate process, so a GUI crash can only mean "cancel".
