@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>AgentGuard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1c2430; --mute:#5b6675; --line:#d9dee6; --accent:#1f5fbf;
+          --red:#b3261e; --redbg:#fde8e6; --yel:#8a5a00; --yelbg:#fff3cd; --ok:#1b6e3c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14181f; --card:#1e242d; --ink:#e8ecf1; --mute:#9aa6b5; --line:#33404f; --accent:#6ea8ff;
+            --red:#ff8a80; --redbg:#3b1f1d; --yel:#ffd27a; --yelbg:#3a2f12; --ok:#7bd89b; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 "Segoe UI", Arial, sans-serif; }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); background:var(--card); position:sticky; top:0; }
+  h1 { margin:0; font-size:18px; } .sub { color:var(--mute); font-size:13px; }
+  main { padding:16px 20px 110px; max-width:960px; margin:auto; }
+  .banner { padding:10px 14px; border-radius:8px; margin:0 0 10px; font-weight:600; }
+  .banner.red { background:var(--redbg); color:var(--red); border:1px solid var(--red); }
+  .banner.yellow { background:var(--yelbg); color:var(--yel); border:1px solid var(--yel); }
+  .item { background:var(--card); border:1px solid var(--line); border-radius:10px; margin-bottom:14px; overflow:hidden; }
+  .item > .top { display:flex; gap:10px; align-items:center; padding:12px 14px; flex-wrap:wrap; }
+  .name { font-weight:700; flex:1; min-width:140px; word-break:break-all; direction:auto; }
+  .chip { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--mute); }
+  .chip.high { color:var(--red); border-color:var(--red); } .chip.medium { color:var(--yel); border-color:var(--yel); }
+  .chip.low { color:var(--ok); border-color:var(--ok); }
+  .item .body { padding:0 14px 12px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:start; padding:6px 8px; border-top:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--mute); font-weight:600; font-size:12px; }
+  td.val, td.rep input { direction:ltr; unicode-bidi:plaintext; font-family:Consolas, monospace; }
+  input[type=text] { width:100%; padding:4px 6px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); }
+  .off td { opacity:.5; }
+  .actions { display:flex; gap:16px; padding:10px 14px; border-top:1px solid var(--line); background:var(--bg); flex-wrap:wrap; }
+  .actions label { cursor:pointer; } .hint { color:var(--mute); font-size:12px; }
+  footer { position:fixed; inset-inline:0; bottom:0; background:var(--card); border-top:1px solid var(--line);
+           padding:12px 20px; display:flex; gap:10px; justify-content:space-between; align-items:center; }
+  button { font:inherit; padding:9px 18px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:700; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .cats { display:flex; gap:6px; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<header><h1>AgentGuard – בדיקה לפני שליחה</h1><div class="sub" id="sub"></div></header>
+<main id="main"></main>
+<footer>
+  <button id="cancel">בטל שליחה</button>
+  <span class="hint" id="hint"></span>
+  <button id="approve" class="primary">אשר הכול</button>
+</footer>
+<script>
+"use strict";
+const CAT_HE = { NATIONAL_ID:"ת״ז", CREDIT_CARD:"כרטיס אשראי", IBAN:"IBAN", BANK_ACCOUNT:"חשבון בנק",
+  PHONE:"טלפון", EMAIL:"דוא״ל", PERSON:"שם אדם", ORG:"ארגון", LOCATION:"מקום", PROJECT:"פרויקט",
+  AMOUNT:"סכום", DATE:"תאריך", ORG_TERM:"מונח ארגוני", PROMPT_INJECTION:"הוראה חשודה", HIDDEN_CONTENT:"תוכן מוסתר" };
+const SEV_HE = { high:"חומרה גבוהה", medium:"חומרה בינונית", low:"חומרה נמוכה" };
+const ERR_HE = { unsupported_type:"סוג קובץ שלא נסרק", corrupt_file:"הקובץ פגום", encrypted_file:"הקובץ מוצפן",
+  too_large:"הקובץ גדול מדי", timeout:"הסריקה חרגה מהזמן", internal:"תקלה בסריקה", bad_request:"בקשה לא תקינה" };
+const RANK = { high:3, medium:2, low:1 };
+let DATA, STATE = {};   // STATE[item_id] = { action, ops: { op_id: {enabled, replacement} } }
+
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); }
+  for (const kid of kids) e.append(kid);       // append(string) is text, never HTML
+  return e;
+};
+
+function itemRank(it) { return it.error ? 4 : (it.injection_detected ? 3.5 : (RANK[it.severity] || (it.coverage.status !== "full" ? 2.5 : 0))); }
+
+function blockedIn(it) {
+  if (DATA.enforcement !== "block") return new Set();
+  return new Set(it.findings.filter(f => DATA.block_categories.includes(f.category)).map(f => f.finding_id));
+}
+
+function render() {
+  document.getElementById("sub").textContent = (DATA.scan.items.length) + " פריטים לבדיקה";
+  const main = document.getElementById("main"); main.replaceChildren();
+  const items = [...DATA.scan.items].sort((a, b) => itemRank(b) - itemRank(a));
+  if (items.some(i => i.injection_detected))
+    main.append(el("div", { class: "banner red" }, "זוהתה הוראה חשודה (Prompt Injection) בתוכן. אל תשלחו את המקור."));
+  if (items.some(i => i.error || i.coverage.status !== "full"))
+    main.append(el("div", { class: "banner yellow" }, "חלק מהתוכן לא נסרק במלואו. בדקו את הפריטים המסומנים והחליטו מה לעשות."));
+  for (const it of items) main.append(renderItem(it));
+  update();
+}
+
+function renderItem(it) {
+  const st = STATE[it.item_id];
+  const card = el("section", { class: "item" });
+  const top = el("div", { class: "top" }, el("div", { class: "name" }, it.display_name));
+  if (it.severity) top.append(el("span", { class: "chip " + it.severity }, SEV_HE[it.severity]));
+  const counts = {}; it.findings.forEach(f => counts[f.category] = (counts[f.category] || 0) + 1);
+  const cats = el("div", { class: "cats" });
+  for (const [c, n] of Object.entries(counts)) cats.append(el("span", { class: "chip" }, (CAT_HE[c] || c) + " × " + n));
+  top.append(cats); card.append(top);
+
+  const body = el("div", { class: "body" });
+  if (it.error) body.append(el("div", { class: "banner yellow" }, "לא נסרק: " + (ERR_HE[it.error.code] || it.error.code)));
+  else if (it.coverage.status !== "full")
+    body.append(el("div", { class: "banner yellow" }, it.coverage.status === "none" ? "הפריט לא נסרק" : "נסרק חלקית: " + it.coverage.uncovered.length + " חלקים לא נבדקו"));
+  if (it.findings.length) {
+    const opByFinding = {}; it.plan.ops.forEach(op => op.finding_ids.forEach(id => opByFinding[id] = op));
+    const locked = blockedIn(it);
+    const tbl = el("table", {}, el("tr", {}, el("th", {}, "החלפה"), el("th", {}, "סוג"), el("th", {}, "ערך מקורי"), el("th", {}, "יוחלף ב-")));
+    for (const f of it.findings) {
+      const op = opByFinding[f.finding_id];
+      const stripped = !op && f.category === "HIDDEN_CONTENT" && it.plan.strip_hidden;
+      const tr = el("tr", { class: op && !st.ops[op.op_id].enabled ? "off" : "" });
+      if (op) {
+        const cb = el("input", { type: "checkbox" }); cb.checked = st.ops[op.op_id].enabled;
+        if (locked.has(f.finding_id)) { cb.disabled = true; cb.checked = true; st.ops[op.op_id].enabled = true; }
+        cb.addEventListener("change", () => { st.ops[op.op_id].enabled = cb.checked; tr.className = cb.checked ? "" : "off"; update(); });
+        tr.append(el("td", {}, cb));
+      } else tr.append(el("td", { class: "hint" }, stripped ? "יוסר" : "אזהרה"));
+      tr.append(el("td", {}, (CAT_HE[f.category] || f.category), el("div", { class: "hint" }, f.explanation_he)));
+      tr.append(el("td", { class: "val" }, f.text));
+      if (op) {
+        const inp = el("input", { type: "text" }); inp.value = st.ops[op.op_id].replacement;
+        inp.addEventListener("input", () => { st.ops[op.op_id].replacement = inp.value; });
+        tr.append(el("td", { class: "rep" }, inp));
+      } else tr.append(el("td", { class: "hint" }, stripped ? "יוסר מהעותק" : "ללא שינוי"));
+      tbl.append(tr);
+    }
+    body.append(tbl);
+  }
+  card.append(body);
+
+  const acts = el("div", { class: "actions" });
+  const choices = [["clean", "שלח עותק נקי"], ["original", "שלח מקור"]];
+  if (DATA.allow_drop) choices.push(["drop", "אל תשלח פריט זה"]);
+  for (const [value, label] of choices) {
+    if (value === "original" && blockedIn(it).size) continue;           // hidden for blocked categories
+    if (value === "clean" && it.error) continue;                        // no clean copy exists
+    const r = el("input", { type: "radio", name: "a-" + it.item_id, value });
+    r.checked = st.action === value;
+    r.addEventListener("change", () => { st.action = value; update(); });
+    acts.append(el("label", {}, r, " " + label));
+  }
+  if (blockedIn(it).size) acts.append(el("span", { class: "hint" }, "המדיניות חוסמת שליחת מקור של תוכן זה"));
+  card.append(acts);
+  return card;
+}
+
+function update() {
+  const undecided = DATA.scan.items.filter(i => !STATE[i.item_id].action).length;
+  document.getElementById("approve").disabled = undecided > 0;
+  document.getElementById("hint").textContent = undecided ? ("יש להחליט על " + undecided + " פריטים שלא נסרקו") : "";
+}
+
+function collect() {
+  return { action: "approve", items: DATA.scan.items.map(it => {
+    const st = STATE[it.item_id], overrides = [];
+    for (const op of it.plan.ops) {
+      const s = st.ops[op.op_id];
+      if (!s.enabled || s.replacement !== op.replacement) overrides.push({ op_id: op.op_id, enabled: s.enabled, replacement: s.replacement !== op.replacement ? s.replacement : null });
+    }
+    return { item_id: it.item_id, action: st.action, overrides };
+  }) };
+}
+
+async function start() {
+  DATA = await window.pywebview.api.get_data();
+  for (const it of DATA.scan.items) {
+    STATE[it.item_id] = { action: it.error ? null : "clean", ops: {} };
+    it.plan.ops.forEach(op => STATE[it.item_id].ops[op.op_id] = { enabled: op.enabled, replacement: op.replacement });
+  }
+  render();
+  document.getElementById("approve").addEventListener("click", () => window.pywebview.api.submit(JSON.stringify(collect())));
+  document.getElementById("cancel").addEventListener("click", () => window.pywebview.api.submit(JSON.stringify({ action: "cancel" })));
+}
+window.addEventListener("pywebviewready", start);
+</script>
+</body>
+</html>

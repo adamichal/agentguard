@@ -26,7 +26,7 @@ def work_dir() -> Path:
 
 
 def pipe_address() -> str:
-    """Per-user named pipe on Windows (\\.\pipe\agentguard-<user>); a unix socket elsewhere (dev/tests)."""
+    """Per-user named pipe on Windows (agentguard-<user> under the pipe namespace); a unix socket elsewhere (dev/tests)."""
     user = getpass.getuser()
     if sys.platform == "win32":
         return rf"\.\pipe\agentguard-{user}"

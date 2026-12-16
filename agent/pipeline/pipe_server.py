@@ -1,0 +1,64 @@
+"""The agent's end of the named pipe. One connection per relay (per browser); one thread per request,
+so a second request can queue while a window is open. The pipe is single-instance: a second agent
+cannot bind the same name (that doubles as the single-instance lock)."""
+from __future__ import annotations
+
+import json
+import threading
+from multiprocessing.connection import Listener
+
+from .service import AgentService
+
+
+class PipeServer:
+    def __init__(self, service: AgentService, address: str, family: str, authkey: bytes):
+        self.service = service
+        self._listener = Listener(address, family=family, authkey=authkey)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._accept_loop, daemon=True, name="agentguard-pipe")
+
+    def start(self) -> "PipeServer":
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        self._stop.set()
+        try:
+            self._listener.close()
+        except OSError:
+            pass
+
+    def _accept_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                conn = self._listener.accept()
+            except Exception:  # noqa: BLE001 - bad authkey from a stranger must not stop the server
+                if self._stop.is_set():
+                    return
+                continue
+            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    def _serve(self, conn) -> None:
+        send_lock = threading.Lock()
+
+        def answer(raw: bytes) -> None:
+            try:
+                message = json.loads(raw)
+            except ValueError:
+                message = {}
+            reply = self.service.handle(message)
+            data = json.dumps(reply, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            try:
+                with send_lock:
+                    conn.send_bytes(data)
+            except OSError:
+                pass            # relay is gone (tab closed): nothing is sent, the original stays unsent
+
+        try:
+            while True:
+                raw = conn.recv_bytes()
+                threading.Thread(target=answer, args=(raw,), daemon=True).start()
+        except (EOFError, OSError):
+            pass
+        finally:
+            conn.close()

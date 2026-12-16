@@ -28,6 +28,8 @@ from engine.vault.scopes import scope_for
 from .events import build_events
 from .policy import PolicyStore
 from .queue import ChannelQueues
+from agent.worker_ui.decision import enforce_block_mode
+
 from .worker import SubprocessWorker, Worker, cancel_decision
 
 _SUFFIX_TYPES = {".pdf": FileType.PDF, ".docx": FileType.DOCX, ".xlsx": FileType.XLSX}
@@ -78,6 +80,8 @@ class AgentService:
                 decision = self.worker.review(job, scan, policy,
                                               {"allow_drop": self.allow_drop_web})
                 timed_out = bool(getattr(self.worker, "last_timed_out", False))
+                decision = enforce_block_mode(decision, scan, policy.enforcement,
+                                             [c.value for c in policy.block_categories])
                 if decision.action == "approve" and not self.allow_drop_web:
                     decision = self._without_drop(decision, scan)
             else:
