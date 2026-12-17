@@ -116,8 +116,8 @@ class NmSession:
             with self._lock:
                 self._uploads.pop(req_id, None)
             self._error(req_id, err.info)
-        except Exception:  # noqa: BLE001
-            log.exception("internal error")
+        except Exception as exc:  # noqa: BLE001
+            log.error("internal error: %s", type(exc).__name__)      # type only: a traceback or message could hold content
             with self._lock:
                 self._uploads.pop(req_id, None)
             self._error(req_id, ErrorInfo(code="internal", message="The agent failed to process the request."))
