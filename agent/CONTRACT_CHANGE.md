@@ -50,7 +50,7 @@ in the browser too.
   `python -m agent unregister` removes them). If you use your own `register_host.ps1`, point it at that .bat.
   Still missing in the extension (your list): showing what was detected (FR-13), error types, restore, confirmation to send the
   original when a scan fails (NFR-06): the agent already supports the employee choosing "original" in its own window.
-  Please confirm the enrollment request/response shape at the top of `agent/pipeline/enroll.py`.
+  Enrollment follows contract 8 (`enroll_code, employee_id, hostname` -> `device_id, device_token`); the installer asks for server address, code and employee ID.
 - **Michal:** `conversation_id` is read from the message when present (your contract 1.1 adds it to `scan_text`,
   `scan_files_begin` and `restore_text`), and `restore_text` uses it. Not done: `rebind_scope` for a new chat that gets its real id
   (the protocol cannot say which temporary id it replaces). Suggestion: the extension sends `previous_conversation_id` once.
@@ -113,7 +113,7 @@ Added since section 4 (all on `may/agent-core`, tests green: `pytest agent tests
 - **Fail-safe prompts**: agent down / timeout / unreadable box / unknown file -> native Hebrew Yes/No box (default No), logged as `unresolved`.
 - **Clean copies are kept 7 days** (see the decision above), originals and scan copies deleted at once.
 - **Enrollment** (`python -m agent enroll --server https://... --code ...`): `POST /api/v1/enroll`, token kept under DPAPI.
-  *Assumed request/response shape is written at the top of `agent/pipeline/enroll.py`: Shai, please confirm.*
+  Request/response follow contract 8 of the team doc: `{enroll_code, employee_id, hostname}` -> `{device_id, device_token}`; the server's device_id replaces the local one.
 - **Installer pieces** (`agent/installer/`): registry/manifest logic (tested against a fake registry; nothing touched on a real PC),
   `python -m agent register --extension-id <id> [--dev]` / `unregister`, a PyInstaller spec and an Inno Setup script (both written,
   **not built yet**). Needs from Shai: the pinned extension id (the `key` field in her `manifest.json`).

@@ -67,3 +67,10 @@ Build: PyInstaller (see top) then `ISCC.exe /DSourceDir=... /DExtensionId=<id> /
 - Silent uninstall: exit 0; both keys, the Run value and the app folder removed. Data (`clean`, `events.jsonl`, `pipe.key`, logs)
   stays on purpose (employee's clean copies for 7 days); a real "delete my data" step is not built.
 Not tested: the wizard (no enrollment page yet), the installer on a clean second PC, SmartScreen warning for an unsigned exe.
+
+## Enrollment page test, 17.12.2026
+Installer page "Connect to your organization" (server, code, employee id; empty code = install without connecting).
+Silent switches: `/SERVER=... /CODE=... /EMPLOYEE=...`; build-time default server: `/DServerUrl=https://...`.
+Against a fake server speaking contract 8: good code -> identity has the server's device_id, the employee id, and the token only
+DPAPI-protected (not in clear in identity.json); wrong code in a silent install -> install completes, identity unchanged;
+a visible install would show the reason and offer Retry/Cancel (not clicked through yet: the wizard screen itself was not seen).
