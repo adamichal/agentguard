@@ -15,6 +15,14 @@ Written 16.12.2026 by May, updated the same evening. Read this if you work on th
 - **Now:** the agent implements `nm.py` (`agent/nm_relay/session.py`). The old `scan_request` path still exists in the
   service for old builds and tests but nothing should use it; it can be deleted after the integration day.
 
+## 1b. Waiting for Shai: the pinned extension id
+
+**Shai, please send May the pinned extension id** (32 letters a-p, derived from the `key` field in your `manifest.json`).
+Until then May works without it: the agent, the relay and the tests do not need it. It is only needed in two places:
+`allowed_origins` of the native-messaging manifest (`chrome-extension://<id>/`) and the registration step
+`python -m agent register --extension-id <id>`. Without the id Chrome refuses to start the host, so the real extension
+cannot talk to the agent until May puts the id there (the installer takes it as a parameter; no code change needed).
+
 ## 2. What the agent does for the extension (the checklist from Shai, all covered by tests)
 
 | The extension depends on | Agent |
