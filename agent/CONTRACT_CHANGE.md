@@ -109,7 +109,7 @@ Added since section 4 (all on `may/agent-core`, tests green: `pytest agent tests
   clipboard, and Enter / click on Open / double-click in the app's open-file dialog; asks the agent over the same pipe
   (`desktop_scan`), shows the same approval window, then lets the clean text/file through. Proven live in Claude Desktop,
   the new ChatGPT app and ChatGPT Classic (typed text), Claude Desktop (file paste, dialog). Details: `agent/desktop/DECISION.md`.
-  Limits: drag-and-drop and sending with the mouse cannot be held (tray warning + `unresolved` event).
+  Limits: see `agent/KNOWN_GAPS.md` (mouse send, drag-and-drop, software-injected typing, ...).
 - **Fail-safe prompts**: agent down / timeout / unreadable box / unknown file -> native Hebrew Yes/No box (default No), logged as `unresolved`.
 - **Clean copies are kept 7 days** (see the decision above), originals and scan copies deleted at once.
 - **Enrollment** (`python -m agent enroll --server https://... --code ...`): `POST /api/v1/enroll`, token kept under DPAPI.

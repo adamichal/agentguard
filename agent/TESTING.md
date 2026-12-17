@@ -38,5 +38,5 @@ Write PASS / FAIL / notes next to each line and send the list back.
 | 15 | Tray | kill the capture (Task Manager: python/agentguard child) | icon turns red, then recovers |
 | 16 | Window | file with no findings | no window, goes straight through |
 
-Known gaps (expected to fail, do not count): sending with the MOUSE (send button), drag-and-drop of files.
+Known gaps (expected to fail, do not count): see `agent/KNOWN_GAPS.md`.
 Browser rows (extension) wait for Shai's extension id.
