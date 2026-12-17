@@ -5,7 +5,7 @@ be said out loud in the demo / to C². Updated 17.12.2026 by May.
 
 | # | Gap | Why | What happens today | Possible later fix |
 |---|---|---|---|---|
-| 1 | **Sending with the mouse** (send button) | a keyboard hook never sees a click | not held; the capture notices a click on the send button area only as a warning, event `unresolved` | mouse hook on the bottom of the chat window; UIA does not work (empty tree) |
+| 1 | **Sending with the mouse** (send button) | a keyboard hook never sees a click, and the apps expose no accessibility tree, so the send button cannot be located | not held; protected: send with Enter, attach with the button / paste / dialog | see "Why mouse-send is a documented limit" below |
 | 2 | **Drag-and-drop of files** into the app | the drop never goes through a key or a dialog | detected (tray warning, event `unresolved`), not held | none cheap; document "attach with the button or paste" |
 | 3 | **Text typed by software, not a physical keyboard** | the hook deliberately ignores injected keys (otherwise its own re-sent Enter loops). Affected: AutoHotkey, remote-desktop typing, on-screen keyboard, speech typing, password-manager auto-type, other automation | message is sent unscanned | accept injected keys but mark our own re-sent keys with a tag in `dwExtraInfo` (the test mode already does this: `AGENTGUARD_TEST_INPUT=1`), then drop the blanket rule |
 | 4 | **Apps other than Claude / ChatGPT** | out of scope | untouched | add to `TARGETS` in `capture.py` |
@@ -16,3 +16,16 @@ be said out loud in the demo / to C². Updated 17.12.2026 by May.
 
 Test-only switch (never set in production): `AGENTGUARD_TEST_INPUT=1` makes the capture accept injected keys that carry the
 tag `0xA6E57E57`. Used by the automated live tests.
+
+## Why mouse-send is a documented limit (decided 17.12.2026)
+
+Options looked at and rejected for now:
+- Hold every left click near the bottom of the chat window: it also catches clicks that place the cursor, the "+" button, the
+  microphone and the model picker, so employees would get scan prompts on ordinary clicks (worse than the gap).
+- Guess the send button by position or colour: breaks with every app update, window size and zoom.
+- Scan after the click: the message is already sent.
+- Turn on the apps' accessibility tree (a Chromium launch flag we do not control) so the button can be recognised: the only
+  option worth trying first if C2 asks to close this gap; test it on one app.
+
+What to say in the demo and to C2: "text sent with Enter, and files attached with the button, paste or the open dialog, are
+protected; sending with the mouse is not."
