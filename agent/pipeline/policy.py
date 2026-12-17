@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -12,7 +13,10 @@ import agentguard_contracts
 from agentguard_contracts import Policy
 
 REFRESH_SECONDS = 300
-DEFAULT_POLICY_PATH = Path(agentguard_contracts.__file__).resolve().parents[1] / "examples" / "policy_default.json"
+if getattr(sys, "frozen", False):      # packaged: the spec copies the example to <bundle>/contracts/examples
+    DEFAULT_POLICY_PATH = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "contracts" / "examples" / "policy_default.json"
+else:
+    DEFAULT_POLICY_PATH = Path(agentguard_contracts.__file__).resolve().parents[1] / "examples" / "policy_default.json"
 
 # fetch(etag) -> (status, etag, body). 304 means "unchanged"; any exception means "unreachable".
 Fetch = Callable[[str | None], tuple[int, str | None, bytes]]
