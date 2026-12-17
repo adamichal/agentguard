@@ -45,7 +45,7 @@
   },
   "properties": {
     "contract_version": {
-      "default": "1.0",
+      "default": "1.1",
       "title": "Contract Version",
       "type": "string"
     },
@@ -96,6 +96,18 @@
       "default": "default",
       "title": "Scope Id",
       "type": "string"
+    },
+    "conversation_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Conversation Id"
     },
     "created_at": {
       "format": "date-time",

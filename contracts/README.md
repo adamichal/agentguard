@@ -1,4 +1,4 @@
-# agentguard_contracts — v1.0 (frozen 14.12.2026)
+# agentguard_contracts — v1.1 (frozen 14.12.2026; 1.1 adds per-conversation mapping, all fields optional)
 
 Shared data contracts for AgentGuard. The design doc "AgentGuard – חוזי ממשק ומדריך חיבור" explains every rule.
 
