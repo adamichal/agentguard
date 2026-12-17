@@ -56,3 +56,14 @@ Not run: X-close of the window in the apps (proven on the packaged window alone)
 mouse clicks on Open (injected mouse is ignored by design), the browser extension.
 Note for test authors: typing a path into the dialog's name box with synthetic keys loses letters to Explorer's
 autocomplete; set the box text with WM_SETTEXT instead (`DialogWin.set_name`).
+
+## Installer test, 17.12.2026 (this PC, per-user, dummy extension id)
+
+Build: PyInstaller (see top) then `ISCC.exe /DSourceDir=... /DExtensionId=<id> /O... agent\installer\agentguard.iss`
+(PowerShell; git-bash rewrites the /D switches). Result `AgentGuard-Setup.exe`, 98 MB.
+- Silent install `/VERYSILENT`: exit 0; files in `%LOCALAPPDATA%\AgentGuard\app`; Chrome and Edge native-host keys point to the
+  manifest; manifest `path` = the installed relay, `allowed_origins` = the id given at build time; autostart value in HKCU Run.
+- Installed agent (`--mock --headless`) and installed relay: hello_ack, progress, verdict with `ID_001` over the pipe.
+- Silent uninstall: exit 0; both keys, the Run value and the app folder removed. Data (`clean`, `events.jsonl`, `pipe.key`, logs)
+  stays on purpose (employee's clean copies for 7 days); a real "delete my data" step is not built.
+Not tested: the wizard (no enrollment page yet), the installer on a clean second PC, SmartScreen warning for an unsigned exe.
