@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 import uuid
@@ -329,6 +330,28 @@ class Hook:
         self.listener.join()
 
 
+def exit_when_parent_dies(parent_pid: int | None = None) -> threading.Thread | None:
+    """If the agent is killed or crashes, an orphaned capture would keep holding Enter with nobody to ask (and a restarted
+    agent would start a second one). Wait on the parent process handle and exit with it."""
+    import ctypes
+    from ctypes import wintypes
+    pid = parent_pid or os.getppid()
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype, k32.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.WaitForSingleObject.restype, k32.WaitForSingleObject.argtypes = wintypes.DWORD, [wintypes.HANDLE, wintypes.DWORD]
+    handle = k32.OpenProcess(0x00100000, False, pid)           # SYNCHRONIZE
+    if not handle:
+        return None
+
+    def wait():
+        k32.WaitForSingleObject(handle, 0xFFFFFFFF)
+        log.warning("agent process is gone: desktop capture exits")
+        os._exit(0)
+    t = threading.Thread(target=wait, name="parent-watch", daemon=True)
+    t.start()
+    return t
+
+
 def main() -> int:
     handlers: list[logging.Handler] = [logging.StreamHandler()]
     try:                                       # outcomes only (no content, no file names): safe to keep and to share
@@ -338,6 +361,7 @@ def main() -> int:
     except OSError:
         pass
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
+    exit_when_parent_dies()
     from agent.desktop import dialog as DLG
     agent, keys = AgentClient(), PynputKeys()
     flows = Flows(agent, keys)

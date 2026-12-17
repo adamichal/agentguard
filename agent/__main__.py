@@ -25,6 +25,8 @@ from agent.tray import Tray, status_view
 
 def run_module(module: str, argv: list[str]) -> int:
     sys.argv = [module] + argv
+    if module == "agent.worker_ui":      # a package: the packaged build cannot run a package by name
+        module = "agent.worker_ui.__main__"
     runpy.run_module(module, run_name="__main__", alter_sys=True)
     return 0
 
