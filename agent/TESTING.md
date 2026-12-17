@@ -40,3 +40,19 @@ Write PASS / FAIL / notes next to each line and send the list back.
 
 Known gaps (expected to fail, do not count): see `agent/KNOWN_GAPS.md`.
 Browser rows (extension) wait for Shai's extension id.
+
+## Results of the automated live run, 17.12.2026 (source agent, mock detector, test-input mode)
+
+Run by Claude on May's machine with tagged injected keys (see KNOWN_GAPS.md #3). PASS = the window opened, the clean
+text / file reached the app, ID_001 instead of 123456782.
+
+| App | Typed text | Cancel | Dialog 1 file | Dialog 2 files | Folder in dialog | Ctrl+V file |
+|---|---|---|---|---|---|---|
+| ChatGPT Classic | PASS | PASS | PASS | PASS | PASS (navigates) | not run |
+| Claude Desktop | PASS | not run | not run | PASS | not run (same code) | PASS |
+| New ChatGPT (OpenAI.Codex) | PASS | not run | not run | PASS (+ folder navigate) | PASS | PASS |
+
+Not run: X-close of the window in the apps (proven on the packaged window alone), Save dialog, restore round trip, tray icon,
+mouse clicks on Open (injected mouse is ignored by design), the browser extension.
+Note for test authors: typing a path into the dialog's name box with synthetic keys loses letters to Explorer's
+autocomplete; set the box text with WM_SETTEXT instead (`DialogWin.set_name`).
