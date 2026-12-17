@@ -1,0 +1,42 @@
+# Combined live test (May) - packaged build, one run
+
+Build (already done once on 17.12, outside OneDrive because OneDrive locks the files):
+
+```
+.venv\Scripts\python -m PyInstaller agent\installer\agentguard.spec --noconfirm ^
+  --distpath %LOCALAPPDATA%\agentguard_build\dist --workpath %LOCALAPPDATA%\agentguard_build\work
+```
+
+Start the agent (with window, tray and desktop capture, mock detector): in a normal PowerShell
+
+```
+cd $env:LOCALAPPDATA\agentguard_build\dist\AgentGuard
+.\agentguard-agent.exe --mock
+```
+
+Mock detector finds Israeli IDs (use the valid test ID `123456782`) and a few names. Stop it from the tray ("יציאה").
+Do not run the source agent at the same time (single instance).
+
+Write PASS / FAIL / notes next to each line and send the list back.
+
+| # | Where | Do | Expect |
+|---|---|---|---|
+| 1 | Tray | Look at the icon, hover | green, "AgentGuard: פעיל" |
+| 2 | Claude Desktop | type `הת.ז שלי 123456782`, Enter | window opens; "אשר הכול" -> box holds `ID_001`, message sent |
+| 3 | Claude Desktop | same, press "בטל שליחה" | nothing sent, box keeps your text |
+| 4 | Claude Desktop | same, close the window with X | = cancel |
+| 5 | New ChatGPT | as 2 | as 2 |
+| 6 | ChatGPT Classic | as 2 | as 2 |
+| 7 | Any app | paste a file (Ctrl+V from Explorer) of a Word with an ID | window, clean copy attached |
+| 8 | Claude Desktop | attach button -> dialog -> pick ONE file -> Open | window, clean copy attached |
+| 9 | Claude Desktop | dialog -> select 2-3 files together -> Open | one window, all files |
+| 10 | Dialog | double-click a FOLDER | folder opens normally, no window |
+| 11 | Dialog | press Cancel / use the address bar | no window, nothing broken |
+| 12 | Dialog | file whose extension is hidden by Windows | still caught |
+| 13 | Any other app (Notepad -> Save As) | Save dialog | untouched, no window |
+| 14 | Tray | menu "שחזור תשובה" | Michal's restore window opens; paste text with `ID_001` -> original ID |
+| 15 | Tray | kill the capture (Task Manager: python/agentguard child) | icon turns red, then recovers |
+| 16 | Window | file with no findings | no window, goes straight through |
+
+Known gaps (expected to fail, do not count): sending with the MOUSE (send button), drag-and-drop of files.
+Browser rows (extension) wait for Shai's extension id.
