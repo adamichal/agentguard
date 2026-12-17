@@ -20,7 +20,7 @@
   .banner.yellow { background:var(--yelbg); color:var(--yel); border:1px solid var(--yel); }
   .item { background:var(--card); border:1px solid var(--line); border-radius:10px; margin-bottom:14px; overflow:hidden; }
   .item > .top { display:flex; gap:10px; align-items:center; padding:12px 14px; flex-wrap:wrap; }
-  .name { font-weight:700; flex:1; min-width:140px; word-break:break-all; direction:auto; }
+  .name { font-weight:700; flex:1 1 100%; overflow-wrap:anywhere; unicode-bidi:plaintext; }
   .chip { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--mute); }
   .chip.high { color:var(--red); border-color:var(--red); } .chip.medium { color:var(--yel); border-color:var(--yel); }
   .chip.low { color:var(--ok); border-color:var(--ok); }
