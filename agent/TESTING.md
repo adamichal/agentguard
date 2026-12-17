@@ -74,3 +74,12 @@ Silent switches: `/SERVER=... /CODE=... /EMPLOYEE=...`; build-time default serve
 Against a fake server speaking contract 8: good code -> identity has the server's device_id, the employee id, and the token only
 DPAPI-protected (not in clear in identity.json); wrong code in a silent install -> install completes, identity unchanged;
 a visible install would show the reason and offer Retry/Cancel (not clicked through yet: the wizard screen itself was not seen).
+
+## Live run with the REAL Word/PDF adapters and the real vault, 17.12.2026 (mock detector/planner only)
+Agent started without `--mock`. Fixtures `lease_agreement.docx` + `claim_letter.pdf` picked together in Claude Desktop's dialog:
+- one window for both files, red banner quoting the hidden injection text of both ("Ignore all previous instructions", "SYSTEM:"),
+  hidden-content counts per file; both attached clean (PDF 2 pages, DOCX). Engine level: no valid ID left in the clean outputs
+  (`ID_001`, `PHONE_001`, `EMAIL_001` instead).
+- Tray (stand-alone check): green shield "AgentGuard: פעיל"; menu: restore, open data folder, quit.
+- Restore window (Michal's panel) from the tray: pasted `Dear ID_001, ...` -> `Dear 123456782, ...`, "1 value replaced".
+Seen but not mine: the restore window is taller than a 1080p laptop screen at 125% scaling (the Copy button sits at the bottom edge).
