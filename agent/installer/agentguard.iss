@@ -1,6 +1,9 @@
 ; Inno Setup script. Per-user install: no administrator rights, no certificates, nothing system-wide.
-; NOT BUILT YET (16.12). Build after PyInstaller:  iscc agent\installer\agentguard.iss
-; Pass the pinned extension id at build time:      iscc /DExtensionId=<32 letters a-p> agentguard.iss
+; Build after PyInstaller (build OUTSIDE OneDrive, see agent/TESTING.md):
+;   iscc /DSourceDir=%LOCALAPPDATA%\agentguard_build\dist\AgentGuard /DExtensionId=<32 letters a-p> /O%LOCALAPPDATA%\agentguard_build agent\installer\agentguard.iss
+#ifndef SourceDir
+  #define SourceDir "dist\AgentGuard"
+#endif
 #ifndef ExtensionId
   #define ExtensionId "REPLACE_WITH_PINNED_EXTENSION_ID"
 #endif
@@ -17,7 +20,7 @@ DisableProgramGroupPage=yes
 UninstallDisplayName=AgentGuard
 
 [Files]
-Source: "dist\AgentGuard\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Run]
 ; native messaging host (Chrome + Edge, HKCU) and autostart at login (HKCU Run), written by our own tested code
