@@ -210,8 +210,10 @@ def test_employee_cancel_gives_a_cancel_verdict_with_the_original_text(tmp_path,
 
 
 def test_restore_text_puts_real_values_back(run):
-    run({"v": 1, "type": "scan_text", "req_id": "a", "app": "claude", "text": f"id {VALID_ID}"})
-    (r,) = of_type(run({"v": 1, "type": "restore_text", "req_id": "r", "text": "the answer says ID_001"}), "restored")
+    # as the extension does under contracts 1.1: the same conversation id on the scan and on the restore
+    run({"v": 1, "type": "scan_text", "req_id": "a", "app": "claude", "text": f"id {VALID_ID}", "conversation_id": "c1"})
+    (r,) = of_type(run({"v": 1, "type": "restore_text", "req_id": "r", "app": "claude", "conversation_id": "c1",
+                        "text": "the answer says ID_001"}), "restored")
     assert r == {"v": 1, "req_id": "r", "type": "restored", "text": f"the answer says {VALID_ID}", "replaced": 1}
     (r2,) = of_type(run({"v": 1, "type": "restore_text", "req_id": "r2", "text": "hello"}), "restored")
     assert r2["text"] == "hello" and r2["replaced"] == 0
