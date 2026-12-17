@@ -232,6 +232,17 @@ class EncryptedVault:
             self._db.execute("UPDATE counter SET scope = ? WHERE scope = ?", (new_scope, old_scope))
         return len(rows)
 
+    def rebind_conversation(self, app: str, previous_conversation_id: str, conversation_id: str) -> int:
+        """A new chat got its real id: carry the mappings of its temporary id over to it.
+
+        Call it once, when the extension reports previous_conversation_id ("new:<uuid>") together
+        with the real conversation_id. Returns how many mappings moved (0 if the temporary chat
+        had none). Raises ValueError if the real chat already has mappings of its own.
+        """
+        from .scopes import conversation_scope
+        return self.rebind_scope(conversation_scope(app, previous_conversation_id),
+                                 conversation_scope(app, conversation_id))
+
     def scopes(self) -> list[str]:
         with self._lock:
             return [r[0] for r in self._db.execute(

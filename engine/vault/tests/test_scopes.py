@@ -84,3 +84,11 @@ def test_new_chat_gets_its_real_id_after_the_first_message(paths):
         v.pseudonym("a", Category.PERSON, other)
         with pytest.raises(ValueError):
             v.rebind_scope(real, other)                                          # never merge two chats
+
+
+def test_rebind_conversation_by_ids(paths):
+    with EncryptedVault(*paths) as v:
+        t = v.pseudonym(NAME, Category.PERSON, conversation_scope("claude", "new:tab-1"))
+        assert v.rebind_conversation("claude", "new:tab-1", "real-42") == 1
+        assert v.restore(t, conversation_scope("claude", "real-42")).text == NAME
+        assert v.rebind_conversation("claude", "new:unused", "real-43") == 0

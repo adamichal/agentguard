@@ -27,11 +27,34 @@ def default_db_path() -> Path:
     return Path(base) / "AgentGuard" / "vault.db"
 
 
+SCREEN_SHARE = 0.6                 # the window takes at most 60% of the screen each way
+PREFERRED = (560, 640)
+MIN_SIZE = (360, 380)
+
+
+def window_size(screen_w: int | None, screen_h: int | None) -> tuple[int, int]:
+    """PREFERRED, shrunk to 60% of the screen (a 1080p laptop at 125% is only 864 px tall)."""
+    if not screen_w or not screen_h:
+        return PREFERRED
+    w = max(MIN_SIZE[0], min(PREFERRED[0], int(screen_w * SCREEN_SHARE)))
+    h = max(MIN_SIZE[1], min(PREFERRED[1], int(screen_h * SCREEN_SHARE)))
+    return w, h
+
+
+def _screen_size(webview) -> tuple[int | None, int | None]:
+    try:
+        s = webview.screens[0]          # primary screen, in the same units create_window uses
+        return int(s.width), int(s.height)
+    except Exception:                   # no screen info on this backend: keep the default
+        return None, None
+
+
 def open_restore_window(api: RestoreApi, title: str = TITLE, start: bool = True):
     import webview  # pywebview
 
+    width, height = window_size(*_screen_size(webview))
     window = webview.create_window(title, url=PANEL_HTML.as_uri(), js_api=api,
-                                   width=560, height=640, min_size=(420, 480))
+                                   width=width, height=height, min_size=MIN_SIZE)
     if start:
         webview.start(private_mode=True)          # no cookies/cache written for the panel
     return window

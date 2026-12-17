@@ -128,3 +128,14 @@ def test_panel_launcher_pieces(tmp_path, monkeypatch):
     assert panel.PANEL_HTML.is_file()
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     assert panel.default_db_path() == tmp_path / "AgentGuard" / "vault.db"
+
+
+@pytest.mark.parametrize("screen, size", [
+    ((1536, 864), (560, 518)),       # 1080p laptop at 125%: 60% of the height
+    ((2560, 1440), (560, 640)),      # big screen: preferred size
+    ((800, 500), (480, 380)),        # tiny screen: never below the minimum
+    ((None, None), (560, 640)),      # no screen info
+])
+def test_restore_window_fits_the_screen(screen, size):
+    from engine.vault.panel import window_size
+    assert window_size(*screen) == size
