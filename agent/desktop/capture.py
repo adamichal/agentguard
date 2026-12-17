@@ -35,6 +35,16 @@ SCAN_WAIT_SECONDS = 15 * 60      # employee review time + scan time
 VK_RETURN, VK_V = 0x0D, 0x56
 WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP = 0x100, 0x101, 0x104, 0x105
 LLKHF_INJECTED = 0x10
+# Test-only: injected keys are ignored (our own re-sent Enter must not loop). For automated live tests the capture accepts
+# injected keys that carry this tag in dwExtraInfo, and only when the process was started with AGENTGUARD_TEST_INPUT=1.
+TEST_INPUT_TAG = 0xA6E57E57
+TEST_INPUT = os.environ.get("AGENTGUARD_TEST_INPUT") == "1"
+
+
+def is_real_key(data) -> bool:
+    if not data.flags & LLKHF_INJECTED:
+        return True
+    return TEST_INPUT and (getattr(data, "dwExtraInfo", 0) or 0) & 0xFFFFFFFF == TEST_INPUT_TAG
 WM_LBUTTONDOWN, WM_LBUTTONUP = 0x201, 0x202
 
 UNSCANNED_TITLE = "AgentGuard"
@@ -247,7 +257,7 @@ class Hook:
 
     # ---- keyboard
     def filter(self, msg, data) -> None:
-        if data.flags & LLKHF_INJECTED or data.vkCode not in (VK_RETURN, VK_V):
+        if not is_real_key(data) or data.vkCode not in (VK_RETURN, VK_V):
             return
         vk = data.vkCode
         if msg in (WM_KEYUP, WM_SYSKEYUP):

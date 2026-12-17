@@ -20,3 +20,15 @@ def test_child_exits_when_watched_process_exits():
         for p in (parent, child):
             if p.poll() is None:
                 p.kill()
+
+
+def test_injected_keys_are_ignored_unless_test_mode_and_tag(monkeypatch):
+    from types import SimpleNamespace
+    from agent.desktop import capture as C
+    real = SimpleNamespace(flags=0, dwExtraInfo=0)
+    plain = SimpleNamespace(flags=C.LLKHF_INJECTED, dwExtraInfo=0)
+    tagged = SimpleNamespace(flags=C.LLKHF_INJECTED, dwExtraInfo=C.TEST_INPUT_TAG)
+    monkeypatch.setattr(C, "TEST_INPUT", False)
+    assert C.is_real_key(real) and not C.is_real_key(plain) and not C.is_real_key(tagged)
+    monkeypatch.setattr(C, "TEST_INPUT", True)
+    assert C.is_real_key(real) and not C.is_real_key(plain) and C.is_real_key(tagged)
