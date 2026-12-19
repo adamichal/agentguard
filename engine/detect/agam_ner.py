@@ -84,9 +84,38 @@ class DictaNer:
                 log.warning("NER failed on a window: %s", e)
         return hits
 
+    def find_many(self, texts: list[str], batch_size: int = 16) -> list[list[RawHit]]:
+        """NER for many segments at once (one batched model call instead of one call per
+        segment; this is what makes a 20-page document fast enough)."""
+        out: list[list[RawHit]] = [[] for _ in texts]
+        if not self.available:
+            return out
+        pieces = [(i, off, chunk) for i, t in enumerate(texts) if t.strip() for off, chunk in _windows(t, MAX_CHARS)]
+        if not pieces:
+            return out
+        try:
+            if self._pipe is not None:
+                results = self._pipe([c for _, _, c in pieces], batch_size=batch_size)
+                for (i, off, chunk), ents in zip(pieces, results):
+                    out[i].extend(self._hits_from_pipe(ents, chunk, off))
+            else:
+                model, tok = self._joint
+                for k in range(0, len(pieces), batch_size):
+                    part = pieces[k:k + batch_size]
+                    res = model.predict([c for _, _, c in part], tok, output_style="json")
+                    for (i, off, chunk), r in zip(part, res):
+                        out[i].extend(self._hits_from_joint(r, chunk, off))
+        except Exception as e:
+            log.warning("batched NER failed (%s); falling back to one segment at a time", e)
+            return [self.find(t) for t in texts]
+        return out
+
     def _find_pipe(self, chunk: str, off: int) -> list[RawHit]:
+        return self._hits_from_pipe(self._pipe(chunk), chunk, off)
+
+    def _hits_from_pipe(self, ents, chunk: str, off: int) -> list[RawHit]:
         out = []
-        for ent in self._pipe(chunk):
+        for ent in ents:
             cat = LABELS.get(str(ent.get("entity_group", "")).upper())
             if cat is None:
                 continue
@@ -97,7 +126,9 @@ class DictaNer:
 
     def _find_joint(self, chunk: str, off: int) -> list[RawHit]:
         model, tok = self._joint
-        res = model.predict([chunk], tok, output_style="json")[0]
+        return self._hits_from_joint(model.predict([chunk], tok, output_style="json")[0], chunk, off)
+
+    def _hits_from_joint(self, res, chunk: str, off: int) -> list[RawHit]:
         out, pos = [], 0
         for ent in res.get("ner_entities", []) or []:
             cat = LABELS.get(str(ent.get("label", "")).upper())

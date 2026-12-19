@@ -4,4 +4,5 @@ pytest>=8
 python-docx>=1.2
 pymupdf>=1.24   # AGPL: fine for the course, check before a customer pilot
 cryptography>=42   # encrypted vault (AES-GCM, HKDF)
+openpyxl>=3.1   # xlsx adapter (Agam)
 # optional, only for the restore window: pywebview>=5

@@ -51,7 +51,8 @@ RULES: list[tuple[re.Pattern, float, str]] = [(re.compile(p, re.I), w, n) for p,
 HIDDEN_BOOST = 0.2          # added to an injection score found in hidden text
 HIDDEN_ALONE = 0.0          # hidden text with no rule hit is reported as HIDDEN_CONTENT only
 
-HIDDEN_SEVERE = {"white_text", "tiny_font", "off_page", "zero_opacity", "covered", "vanish_property"}
+HIDDEN_SEVERE = {"white_text", "tiny_font", "off_page", "zero_opacity", "covered", "vanish_property",
+                 "hidden_sheet", "hidden_row_col"}
 
 _SENT_SPLIT = re.compile(r"(?<=[.!?\n])\s+")
 
@@ -66,25 +67,42 @@ def _score(text: str) -> tuple[float, list[str]]:
 
 
 def find_injections(seg: Segment) -> list[RawHit]:
+    """Score the segment (long ones per block of ~400 chars); the finding covers the sentences
+    that triggered a rule. A hidden segment is reported whole (it is invisible to the employee
+    anyway, and the approval window quotes it)."""
     text = seg.text
     hits: list[RawHit] = []
-    # short segment -> judge it whole (the finding covers the whole instruction);
-    # long segment -> judge each sentence, so a long contract is not flagged as one blob
-    spans = [(0, len(text))] if len(text) <= 400 else _sentences(text)
-    for s, e in spans:
-        chunk = text[s:e]
-        score, names = _score(chunk)
+    blocks = [(0, len(text))] if len(text) <= 400 else _blocks(text, 400)
+    for bs, be in blocks:
+        score, names = _score(text[bs:be])
         if not names:
             continue
         if seg.hidden:
             score = min(1.0, score + HIDDEN_BOOST)
-        # trim whitespace from the span
+            s, e = bs, be
+        else:
+            hit_sents = [(s, e) for s, e in _sentences(text[bs:be]) if _score(text[bs + s:bs + e])[1]]
+            if not hit_sents:
+                hit_sents = [(0, be - bs)]
+            s, e = bs + hit_sents[0][0], bs + hit_sents[-1][1]
         while s < e and text[s].isspace():
             s += 1
         while e > s and text[e - 1].isspace():
             e -= 1
         hits.append(RawHit(s, e, Category.PROMPT_INJECTION, round(score, 3), "rules", ", ".join(names)))
     return hits
+
+
+def _blocks(text: str, size: int) -> list[tuple[int, int]]:
+    """Consecutive sentence groups of about `size` characters."""
+    out, start, end = [], 0, 0
+    for s, e in _sentences(text):
+        if e - start > size and end > start:
+            out.append((start, end))
+            start = s
+        end = e
+    out.append((start, len(text)))
+    return [(s, e) for s, e in out if e > s]
 
 
 def _sentences(text: str) -> list[tuple[int, int]]:

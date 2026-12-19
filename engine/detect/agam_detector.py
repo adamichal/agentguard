@@ -37,6 +37,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,7 +55,8 @@ DEFAULT_POLICY_PATH = REPO_ROOT / "contracts" / "examples" / "policy_default.jso
 STRUCTURED = {Category.NATIONAL_ID, Category.CREDIT_CARD, Category.IBAN, Category.BANK_ACCOUNT,
               Category.PHONE, Category.EMAIL}
 OVERLAY = {Category.PROMPT_INJECTION, Category.HIDDEN_CONTENT}
-PROPAGATE = {Category.PERSON, Category.ORG, Category.PROJECT, Category.LOCATION}
+PROPAGATE = {Category.PERSON, Category.ORG, Category.PROJECT, Category.LOCATION, Category.NATIONAL_ID,
+             Category.CREDIT_CARD, Category.IBAN, Category.BANK_ACCOUNT, Category.PHONE, Category.EMAIL}
 
 # higher wins in a partial overlap
 PRIORITY = {
@@ -131,7 +134,7 @@ class AgamDetector:
     def __init__(self, *, use_structured: bool = True, use_dictionary: bool = True,
                  use_entities: bool = True, use_ner: bool | None = None,
                  use_injection: bool = True, use_hidden: bool = True, propagate: bool = True,
-                 ner_layer: "agam_ner.DictaNer | None" = None):
+                 ner_layer: "agam_ner.DictaNer | None" = None, ner_max_chars: int | None = None):
         self.use_structured = use_structured
         self.use_dictionary = use_dictionary
         self.use_entities = use_entities
@@ -139,6 +142,11 @@ class AgamDetector:
         self.use_hidden = use_hidden
         self.propagate = propagate
         # None = use DictaBERT if it is enabled and installed (see agam_ner)
+        # NER on CPU costs ~1.2 s per 1,000 characters (measured: 20-page Word file = 66 s), so
+        # it runs only on items up to ner_max_chars (default 8,000 ~ 10 s); longer items: rules only.
+        self.ner_max_chars = ner_max_chars if ner_max_chars is not None else \
+            int(os.environ.get("AGENTGUARD_NER_MAX_CHARS", "8000"))
+        self.last_ner_skipped = False      # True when the last detect() skipped NER for length
         # ner_layer: an explicit DictaNer instance (evaluation compares several models)
         if ner_layer is not None:
             self.ner = ner_layer if ner_layer.available else None
@@ -148,8 +156,15 @@ class AgamDetector:
     # ------------------------------------------------------------------ main entry
     def detect(self, segments: list[Segment], policy: Policy) -> list[Finding]:
         per_seg: dict[str, list[RawHit]] = {}
-        for seg in segments:
-            per_seg[seg.segment_id] = self._raw_hits(seg, policy)
+        headers = _column_headers(segments)
+        total = sum(len(s.text) for s in segments)
+        use_ner = self.ner is not None and (self.ner_max_chars <= 0 or total <= self.ner_max_chars)
+        self.last_ner_skipped = self.ner is not None and not use_ner
+        ner_hits = self.ner.find_many([s.text for s in segments]) if use_ner else None
+        for i, seg in enumerate(segments):
+            per_seg[seg.segment_id] = self._raw_hits(seg, policy, headers.get(seg.segment_id, ""))
+            if ner_hits is not None:
+                per_seg[seg.segment_id] += [h for h in ner_hits[i] if 0 <= h.start < h.end <= len(seg.text)]
 
         if self.propagate:
             self._propagate(segments, per_seg)
@@ -164,19 +179,34 @@ class AgamDetector:
         return findings
 
     # ------------------------------------------------------------------ layers
-    def _raw_hits(self, seg: Segment, policy: Policy) -> list[RawHit]:
+    def _raw_hits(self, seg: Segment, policy: Policy, header: str = "") -> list[RawHit]:
         text = seg.text
         hits: list[RawHit] = []
         if not text.strip():
             return hits
+        if seg.segment_id.endswith(":name"):
+            # file names: "claim_ID_001.docx", "ישראל_ישראלי_חוזה.pdf" -> separators read as spaces
+            # (same length, so offsets stay valid)
+            text = re.sub(r"[_\-.]", " ", text)
+        # spreadsheet cell: the column header ("ת\"ז", "טלפון", "שם העובד") is context for the cell
+        prefix = f"{header}: " if header else ""
+        ctx = prefix + text
+        shift = len(prefix)
+
+        def local(found: list[RawHit]) -> list[RawHit]:
+            out = []
+            for h in found:
+                if h.start >= shift:
+                    h.start -= shift
+                    h.end -= shift
+                    out.append(h)
+            return out
         if self.use_structured:
-            hits += agam_patterns.find_structured(text)
+            hits += local(agam_patterns.find_structured(ctx))
         if self.use_dictionary and policy.dictionary:
             hits += agam_entities.dictionary_hits(text, policy.dictionary)
         if self.use_entities:
-            hits += agam_entities.find_entities(text)
-        if self.ner is not None:
-            hits += self.ner.find(text)
+            hits += local(agam_entities.find_entities(ctx))
         if self.use_injection:
             hits += agam_injection.find_injections(seg)
         if self.use_hidden:
@@ -196,19 +226,56 @@ class AgamDetector:
         if not known:
             return
         for seg in segments:
-            existing = {(h.start, h.end, h.category) for h in per_seg[seg.segment_id]}
+            existing = {(h.start, h.end, h.category): h for h in per_seg[seg.segment_id]}
             for (value, cat), src in known.items():
                 i = seg.text.find(value)
                 while i >= 0:
                     j = i + len(value)
                     before = seg.text[i - 1] if i else " "
                     after = seg.text[j] if j < len(seg.text) else " "
-                    word_ok = (not after.isalnum()) and (not before.isalnum() or before in "ובכלמשה")
-                    if word_ok and (i, j, cat) not in existing:
-                        per_seg[seg.segment_id].append(
-                            RawHit(i, j, cat, max(0.6, src.confidence - 0.05), src.detector, "propagated"))
-                        existing.add((i, j, cat))
+                    word_ok = (not after.isalnum()) and (not before.isalnum() or
+                                                         (before in "ובכלמשה" and not value[0].isdigit()))
+                    conf = max(0.6, src.confidence - 0.05)
+                    if word_ok and (i, j, cat) in existing:
+                        # e.g. a bare ID in a table cell: seen with "ת\"ז" elsewhere in the same file
+                        h = existing[(i, j, cat)]
+                        h.confidence = max(h.confidence, conf)
+                    elif word_ok:
+                        h = RawHit(i, j, cat, conf, src.detector, "propagated")
+                        per_seg[seg.segment_id].append(h)
+                        existing[(i, j, cat)] = h
                     i = seg.text.find(value, j)
+
+
+def _column_headers(segments: list[Segment]) -> dict[str, str]:
+    """segment_id -> header text of its column, for table cells below the header row:
+    spreadsheet cells (sheet + column letter) and Word table cells (table + column)."""
+    def key_row(seg: Segment):
+        loc = seg.location
+        if loc.part == "cell" and loc.sheet and loc.cell:
+            m = re.match(r"([A-Z]+)(\d+)$", loc.cell)
+            if m:
+                return ("x", loc.sheet, m.group(1)), int(m.group(2))
+        if loc.table is not None:
+            t, row, col = loc.table
+            return ("t", t, col), row
+        return None
+    first: dict[tuple, tuple[int, str]] = {}
+    keyed = []
+    for seg in segments:
+        kr = key_row(seg)
+        if kr is None:
+            continue
+        keyed.append((seg, *kr))
+        key, row = kr
+        if key not in first or row < first[key][0]:
+            first[key] = (row, seg.text)
+    out = {}
+    for seg, key, row in keyed:
+        head_row, head = first[key]
+        if row > head_row and len(head) <= 40:
+            out[seg.segment_id] = head
+    return out
 
 
 # ====================================================================== merging
@@ -325,7 +392,8 @@ def extract_file(path: str | Path, file_id: str = "f1"):
         return ExtractResult(file_id=file_id, file_type=FileType.TEXT, segments=segs,
                              coverage=Coverage(status="full"))
     if suffix == ".xlsx":
-        raise NotImplementedError("xlsx adapter (Agam, A07) is not built yet")
+        from engine.adapters.xlsx.agam_xlsx_adapter import XlsxAdapter  # noqa: PLC0415
+        return XlsxAdapter().extract(path, file_id)
     raise ValueError(f"unsupported file type: {suffix or path.name}")
 
 

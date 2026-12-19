@@ -1,0 +1,21 @@
+{
+  "file": "agam_budget_clean.xlsx",
+  "coverage": "full",
+  "findings": [],
+  "plan": {
+    "file_id": "f1",
+    "ops": [],
+    "strip_hidden": true
+  },
+  "result": {
+    "file_id": "f1",
+    "output_path": "agam_budget_clean.clean.xlsx",
+    "output_text": null,
+    "applied_op_ids": [],
+    "failed_op_ids": [],
+    "hidden_removed": 0,
+    "residue_check_passed": true,
+    "residues": [],
+    "error": null
+  }
+}

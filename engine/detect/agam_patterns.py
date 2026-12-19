@@ -81,7 +81,7 @@ PHONE_CONTEXT = re.compile(r'טלפון|טל[\'׳]|נייד|פקס|phone|tel|mob
 BANK_CONTEXT = re.compile(r'חשבון|ח-ן|ח\.ן|ח"ן|ח״ן|account|acct', re.I)
 
 # ------------------------------------------------------------------ patterns
-EMAIL_RE = re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+])(?<![A-Za-z0-9]-)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 IBAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){10,30}(?![A-Za-z0-9])")
 CARD_RE = re.compile(r"(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])")
 # 9 digits, or 8 + "-" + check digit; never part of a longer digit run

@@ -220,7 +220,7 @@ def _projects(text: str) -> list[RawHit]:
     hits: list[RawHit] = []
     words = _alt(L.PROJECT_WORDS)
     stop = set(L.STOP_HE) | {"נספח", "סעיף", "שלב", "מס'", "החדש", "הזה", "זה"}
-    for m in re.finditer(rf"{PFX}(?:{words})\s+(?P<n>(?:{HW}|\"[^\"]{{2,30}}\"|“[^”]{{2,30}}”)(?:\s+{HW}){{0,2}}"
+    for m in re.finditer(rf"{PFX}(?:{words})\s+(?P<n>(?:{HW}|\"[^\"]{{2,30}}\"|“[^”]{{2,30}}”)(?:\s+{HW}){{0,1}}"
                          rf"|{EW}(?:\s+{EW}){{0,2}})", text):
         name = m.group("n")
         parts = name.split()

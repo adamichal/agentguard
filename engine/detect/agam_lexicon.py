@@ -26,7 +26,7 @@ Aaron Adam Alex Alexander Alice Amir Amit Amy Andrew Anna Ariel Avi Ben Benjamin
 Daniel Dana Danny David Dina Eitan Eli Emily Emma Eran Erez Ethan Gal Gil Guy Hannah Ido Itai Itay
 Jacob James Jane Jennifer Jessica John Jonathan Joseph Josh Karen Laura Lior Liat Linda Lisa Mark
 Mary Maya Michael Michal Moshe Nadav Natalie Noa Noam Omer Oren Rachel Ran Robert Ron Roni Ruth Sara
-Sarah Shai Shira Smith Tal Tamar Thomas Tom Tomer Uri Yael Yoav Yossi Yuval Agam
+Sarah Shai Shira Omri Noa Ronen Avi Yael Itamar Hila Keren Nir Ori Asaf Smith Tal Tamar Thomas Tom Tomer Uri Yael Yoav Yossi Yuval Agam
 """.split())
 
 # first names that are also everyday words / places ("שלום", "ישראל", "חן", "גל"...):

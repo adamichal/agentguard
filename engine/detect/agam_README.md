@@ -1,5 +1,36 @@
 # engine/detect — Detector (agam)
 
+**Agam's modules at a glance**
+
+| Contract | Class | Import |
+|---|---|---|
+| `Detector` | `AgamDetector` | `from engine.detect.agam_detector import AgamDetector` |
+| `Planner` | `AgamPlanner` | `from engine.plan.agam_planner import AgamPlanner` |
+| `FileAdapter` (xlsx) | `XlsxAdapter` | `from engine.adapters.xlsx.agam_xlsx_adapter import XlsxAdapter` |
+
+One command for the whole engine on a file or a message (adapters + detector + planner + vault):
+`python -m engine.plan.agam_planner protect FILE OUT` / `protect-text "..."`.
+See `engine/plan/agam_README.md` and `engine/adapters/xlsx/agam_README.md`.
+
+## Integration notes for May (agent/pipeline/assembly.py)
+
+1. Import paths: the table above. All three take and return the frozen contract models.
+2. File names: a segment `<file_id>:name` is scanned with `_ . -` read as spaces, so
+   `claim_ID_001.docx` gives no finding and `ישראל_ישראלי_חוזה.docx` gives PERSON. Tested, never raises.
+3. `HIDDEN_CONTENT` never gets an op (`EditPlan.strip_hidden` removes the segment), and no finding inside
+   a hidden segment gets one either. A hidden prompt injection is a `PROMPT_INJECTION` finding whose
+   `text` is the whole hidden text (for the red banner); a visible one covers only the injected
+   sentences and gets a `strip` op.
+4. Speed (CPU, no GPU), measured on Agam's laptop, 20-page Word file (~9k words, 55k characters,
+   ~1,160 findings), `fixtures/outputs/agam_speed.json`:
+   rules only **2.7 s** end to end (extract 0.1, detect 0.7, plan 0.05, apply + residue check 1.8);
+   with dictabert-ner the detect step alone is **66 s** (+19 s model load, once). So NER runs only on
+   items up to `ner_max_chars` characters (default 8,000 ~ 10 s; env `AGENTGUARD_NER_MAX_CHARS`);
+   longer items get rules only and `AgamDetector.last_ner_skipped` is True. Show progress for files over
+   a few pages either way.
+5. Real outputs for your tests: `fixtures/outputs/agam_*` (findings, plan + result, clean copies,
+   `agam_demo_text.json` for demo scenario 1).
+
 Owner: Agam Cohen. Implements `agentguard_contracts.interfaces.Detector` (contracts v1, frozen):
 
 ```python

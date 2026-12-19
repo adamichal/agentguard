@@ -133,7 +133,7 @@ def load_fixtures() -> list[tuple]:
     out = []
     for path in sorted((REPO_ROOT / "fixtures").glob("*.*")):
         exp_path = REPO_ROOT / "fixtures" / "expected" / f"{path.name}.json"
-        if path.suffix not in (".docx", ".pdf") or not exp_path.is_file():
+        if path.suffix not in (".docx", ".pdf", ".xlsx") or not exp_path.is_file():
             continue
         try:
             ex = extract_file(path, path.stem)
