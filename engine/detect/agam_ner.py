@@ -1,0 +1,145 @@
+"""agam — optional DictaBERT NER layer (Author: Agam Cohen).
+
+Off unless a model is available. Turn it on with environment variables:
+
+  AGENTGUARD_NER_MODEL   Hugging Face id or local folder. Default when enabled: dicta-il/dictabert-ner
+                         (char offsets via the token-classification pipeline). A model id that contains
+                         "joint" (dicta-il/dictabert-joint) is run through its own predict() method.
+  AGENTGUARD_NER=1       enable with the default model.
+  AGENTGUARD_NER_ONNX    folder of an ONNX export (optimum); used instead of PyTorch when set.
+
+Needs: transformers (+ torch, or onnxruntime + optimum for ONNX). If anything is missing the layer
+reports itself unavailable and the detector runs on rules only; it never raises at import time.
+
+STATUS: written against the public model cards, NOT tested in the sandbox where this was written
+(no network to download the weights). Run engine/detect/agam_tests/agam_ner_test.py on a machine
+with the model before relying on it.
+"""
+from __future__ import annotations
+
+import logging
+import os
+
+from agentguard_contracts import Category
+
+from engine.detect.agam_patterns import RawHit
+
+log = logging.getLogger(__name__)
+
+LABELS = {
+    "PER": Category.PERSON, "PERSON": Category.PERSON,
+    "ORG": Category.ORG,
+    "GPE": Category.LOCATION, "LOC": Category.LOCATION, "FAC": Category.LOCATION,
+}
+
+MAX_CHARS = 1500          # long input is cut into windows on sentence/space boundaries
+
+
+class DictaNer:
+    def __init__(self, model_id: str | None = None):
+        self.model_id = model_id or os.environ.get("AGENTGUARD_NER_MODEL") or "dicta-il/dictabert-ner"
+        self.onnx_dir = os.environ.get("AGENTGUARD_NER_ONNX")
+        self._pipe = None
+        self._joint = None
+        self.error: str | None = None
+        try:
+            self._load()
+        except Exception as e:  # missing package, no weights, no network...
+            self.error = f"{type(e).__name__}: {e}"
+            log.warning("DictaBERT NER unavailable (%s); rules only", self.error)
+
+    @property
+    def available(self) -> bool:
+        return self._pipe is not None or self._joint is not None
+
+    def _load(self) -> None:
+        from transformers import AutoTokenizer  # noqa: PLC0415  (optional dependency)
+        if "joint" in self.model_id:
+            from transformers import AutoModel  # noqa: PLC0415
+            tok = AutoTokenizer.from_pretrained(self.model_id)
+            model = AutoModel.from_pretrained(self.model_id, trust_remote_code=True)
+            model.eval()
+            self._joint = (model, tok)
+            return
+        from transformers import pipeline  # noqa: PLC0415
+        if self.onnx_dir:
+            from optimum.onnxruntime import ORTModelForTokenClassification  # noqa: PLC0415
+            model = ORTModelForTokenClassification.from_pretrained(self.onnx_dir)
+            tok = AutoTokenizer.from_pretrained(self.onnx_dir)
+            self._pipe = pipeline("token-classification", model=model, tokenizer=tok,
+                                  aggregation_strategy="simple")
+        else:
+            self._pipe = pipeline("token-classification", model=self.model_id,
+                                  aggregation_strategy="simple")
+
+    # -------------------------------------------------------------- inference
+    def find(self, text: str) -> list[RawHit]:
+        if not self.available or not text.strip():
+            return []
+        hits: list[RawHit] = []
+        for off, chunk in _windows(text, MAX_CHARS):
+            try:
+                hits.extend(self._find_pipe(chunk, off) if self._pipe else self._find_joint(chunk, off))
+            except Exception as e:
+                log.warning("NER failed on a window: %s", e)
+        return hits
+
+    def _find_pipe(self, chunk: str, off: int) -> list[RawHit]:
+        out = []
+        for ent in self._pipe(chunk):
+            cat = LABELS.get(str(ent.get("entity_group", "")).upper())
+            if cat is None:
+                continue
+            s, e = int(ent["start"]), int(ent["end"])
+            while s < e and chunk[s].isspace():
+                s += 1
+            if e > s:
+                out.append(RawHit(off + s, off + e, cat, float(ent.get("score", 0.8)), "ner", "dictabert"))
+        return out
+
+    def _find_joint(self, chunk: str, off: int) -> list[RawHit]:
+        model, tok = self._joint
+        res = model.predict([chunk], tok, output_style="json")[0]
+        out, pos = [], 0
+        for ent in res.get("ner_entities", []) or []:
+            cat = LABELS.get(str(ent.get("label", "")).upper())
+            phrase = ent.get("phrase", "")
+            if cat is None or not phrase:
+                continue
+            i = chunk.find(phrase, pos)
+            if i < 0:
+                i = chunk.find(phrase)
+            if i < 0:
+                continue
+            pos = i + len(phrase)
+            out.append(RawHit(off + i, off + i + len(phrase), cat, 0.85, "ner", "dictabert-joint"))
+        return out
+
+
+def _windows(text: str, size: int):
+    pos = 0
+    while pos < len(text):
+        end = min(len(text), pos + size)
+        if end < len(text):
+            cut = max(text.rfind("\n", pos, end), text.rfind(". ", pos, end), text.rfind(" ", pos, end))
+            if cut > pos + size // 2:
+                end = cut + 1
+        yield pos, text[pos:end]
+        pos = end
+
+
+_instance: DictaNer | None = None
+
+
+def get_ner() -> DictaNer | None:
+    """The shared NER layer, or None when it is not enabled."""
+    global _instance
+    if not (os.environ.get("AGENTGUARD_NER") == "1" or os.environ.get("AGENTGUARD_NER_MODEL")
+            or os.environ.get("AGENTGUARD_NER_ONNX")):
+        return None
+    if _instance is None:
+        _instance = DictaNer()
+    return _instance if _instance.available else None
+
+
+__all__ = ["DictaNer", "get_ner"]

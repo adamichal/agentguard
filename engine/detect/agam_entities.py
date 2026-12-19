@@ -1,0 +1,292 @@
+"""agam — rule-based entity detection in Hebrew and English (Author: Agam Cohen).
+
+PERSON, ORG, LOCATION, PROJECT, AMOUNT, DATE, and ORG_TERM from the organisational dictionary.
+Works with no model. When DictaBERT is installed (agam_ner) its hits are merged with these.
+
+Hebrew notes: prefix letters (ו ה ב כ ל מ ש) attach to the next word, so a name or city is
+matched after an optional prefix and the prefix is left out of the finding ("בתל אביב" -> "תל אביב").
+"""
+from __future__ import annotations
+
+import re
+from typing import Iterable
+
+from agentguard_contracts import Category, DictionaryTerm
+
+from engine.detect import agam_lexicon as L
+from engine.detect.agam_patterns import RawHit
+
+H = "\u05D0-\u05EA"                                   # Hebrew letters
+GERESH = "'\"׳״"
+HW = rf"[{H}]+(?:[{GERESH}][{H}]+)?[{GERESH}]?"        # Hebrew word, incl. acronyms (נדל"ן) and ושות'
+EW = r"[A-Z][a-zA-Z'\-]+"                              # capitalised English word
+HWH = rf"{HW}(?:-{HW})*"                                # hyphenated (הראל-דמו)
+PFX = rf"(?:(?<=[\s(\[\"'״׳,;:\-–])|^)[{L.HEB_PREFIXES}]{{0,3}}"   # optional Hebrew prefix letters
+WB_AFTER = rf"(?![{H}A-Za-z0-9])"
+
+
+def _alt(words: Iterable[str]) -> str:
+    return "|".join(re.escape(w) for w in sorted(set(words), key=len, reverse=True))
+
+
+PREFIX_COMBOS = {"", "ו", "ה", "ב", "כ", "ל", "מ", "ש", "וב", "ול", "ומ", "וש", "וה", "וכ", "שב", "של", "שמ",
+                 "שה", "מה", "בה", "לה", "כש", "וכש", "שכ", "ושב", "ושל", "ומה"}
+
+
+def _strip_prefix(word: str, known: set[str]) -> str | None:
+    """Return the word without Hebrew prefix letters if the remainder is in `known`.
+    Only real prefix combinations count ("משאבי" is not "מ"+"ש"+"אבי")."""
+    for i in range(0, min(3, len(word) - 1) + 1):
+        if word[:i] in PREFIX_COMBOS and word[i:] in known:
+            return word[i:]
+    return None
+
+
+# ------------------------------------------------------------------ PERSON
+_TOKEN_RE = re.compile(rf"{HW}|[A-Za-z][A-Za-z'\-\.]*|\d+|[^\s]")
+
+
+def _tokens(text: str):
+    return [(m.group(0), m.start(), m.end()) for m in _TOKEN_RE.finditer(text)]
+
+
+def _is_he(tok: str) -> bool:
+    return bool(re.match(rf"[{H}]", tok))
+
+
+_CITY_FIRST_WORDS = {c.split()[0] for c in L.CITIES_HE}
+
+
+def _surname_like_he(tok: str) -> bool:
+    if tok in L.SURNAMES_HE or tok in L.FIRST_NAMES_HE:
+        return True
+    return (_is_he(tok) and len(tok) >= 2 and tok not in L.STOP_HE
+            and not tok.startswith("ה") and not tok.endswith(("ים", "ות"))
+            and _strip_prefix(tok, _CITY_FIRST_WORDS) is None)
+
+
+def _strong_surname_he(tok: str) -> bool:
+    """Surname from the list, or a gentilic-looking one (ישראלי, מזרחי, אשכנזי)."""
+    return tok in L.SURNAMES_HE or (len(tok) >= 4 and tok.endswith("י") and tok not in L.STOP_HE)
+
+
+def _persons(text: str) -> list[RawHit]:
+    hits: list[RawHit] = []
+    toks = _tokens(text)
+    n = len(toks)
+    for i, (tok, s, e) in enumerate(toks):
+        # Hebrew: [prefix]FirstName Surname [Surname2]
+        if _is_he(tok):
+            first = _strip_prefix(tok, L.FIRST_NAMES_HE)
+            if first is None:
+                continue
+            start = e - len(first)
+            j, end, parts = i + 1, e, 1
+            while j < n and parts < 3 and _surname_like_he(toks[j][0]) and toks[j][1] - end <= 1:
+                if parts == 2 and not _strong_surname_he(toks[j][0]):
+                    break                                    # 3rd word only if it looks like a surname
+                end = toks[j][2]
+                parts += 1
+                j += 1
+            if parts >= 2:
+                prev = toks[i - 1][0] if i else ""
+                prev2 = toks[i - 2][0] if i > 1 else ""
+                context = prev in L.TITLES_HE or prev.rstrip(":") in L.ROLE_WORDS_HE \
+                    or (prev == ":" and prev2 in L.ROLE_WORDS_HE)
+                if first in L.AMBIGUOUS_FIRST_HE and not context and not _strong_surname_he(toks[i + 1][0]):
+                    continue
+                conf = 0.85 if context else 0.75
+                hits.append(RawHit(start, end, Category.PERSON, conf, "rules", "first name + surname"))
+        # English: Title? FirstName Surname
+        elif re.match(r"[A-Z]", tok):
+            prev = toks[i - 1][0] if i else ""
+            if tok in L.FIRST_NAMES_EN or prev in L.TITLES_EN:
+                j, end, parts = i + 1, e, 1
+                while j < n and parts < 3 and re.fullmatch(EW, toks[j][0]) and toks[j][1] - end <= 1 \
+                        and toks[j][0] not in L.ORG_SUFFIXES_EN:
+                    end = toks[j][2]
+                    parts += 1
+                    j += 1
+                if parts >= 2:
+                    conf = 0.85 if prev in L.TITLES_EN else 0.75
+                    hits.append(RawHit(s, end, Category.PERSON, conf, "rules", "english name"))
+
+    # "<role>: Name Surname" and "Name Surname, ת"ז" even with an unknown first name
+    role = _alt(L.ROLE_WORDS_HE)
+    for m in re.finditer(rf"(?:^|(?<=[\s(]))(?:{role})\s*:\s*(?P<n>{HW}(?:\s+{HW}){{1,2}})(?=\s*[,.\n(]|$)", text):
+        words = m.group("n").split()
+        if all(w not in L.STOP_HE for w in words) and not words[0].startswith(("חברת", "ה")):
+            hits.append(RawHit(m.start("n"), m.end("n"), Category.PERSON, 0.8, "rules", "role: name"))
+    for m in re.finditer(rf"(?P<n>{HW}\s+{HW})\s*,?\s*(?:ת[\"״]ז|ת\.ז|תעודת זהות|מס['׳] זהות)", text):
+        w1, w2 = m.group("n").split()
+        first = _strip_prefix(w1, L.FIRST_NAMES_HE) or w1
+        if w1 not in L.STOP_HE and w2 not in L.STOP_HE:
+            s = m.start("n") + (len(w1) - len(first))
+            hits.append(RawHit(s, m.end("n"), Category.PERSON, 0.85, "rules", "name before ID"))
+    role_en = _alt(L.ROLE_WORDS_EN)
+    for m in re.finditer(rf"\b(?:{role_en})\s*:\s*(?P<n>{EW}(?:\s+{EW}){{1,2}})", text):
+        hits.append(RawHit(m.start("n"), m.end("n"), Category.PERSON, 0.8, "rules", "role: name (en)"))
+    return hits
+
+
+# ------------------------------------------------------------------ ORG
+ORG_ROLE_WORDS = {"לקוח", "ספק", "קבלן", "מזמין", "יצרן", "משווק", "הלקוח", "הספק"}
+_ORG_SUF_HE = _alt(L.ORG_SUFFIXES_HE)
+_ORG_SUF_EN = _alt(L.ORG_SUFFIXES_EN)
+
+
+def _orgs(text: str) -> list[RawHit]:
+    hits: list[RawHit] = []
+    # Hebrew: up to 3 words before בע"מ, cut at a break word or a "חברת"-like head
+    for m in re.finditer(rf"(?P<n>(?:{HWH}\s+){{1,3}})(?P<suf>{_ORG_SUF_HE})(?![{H}])", text):
+        words = list(re.finditer(HWH, m.group("n")))
+        keep = []
+        for w in reversed(words):
+            word = w.group(0)
+            if word in L.ORG_BREAK_HE or word in L.STOP_HE or _strip_prefix(word, ORG_ROLE_WORDS):
+                break
+            head = _strip_prefix(word, set(L.ORG_HEADS_HE))
+            if head:
+                break
+            keep.insert(0, w)
+        if not keep:
+            continue
+        s = m.start("n") + keep[0].start()
+        hits.append(RawHit(s, m.end("suf"), Category.ORG, 0.9, "rules", "בע\"מ suffix"))
+    # English: Capitalised words + Ltd/Inc/...
+    for m in re.finditer(rf"(?P<n>(?:{EW}|&)(?:\s+(?:{EW}|&)){{0,3}}),?\s+(?:{_ORG_SUF_EN})(?![A-Za-z])", text):
+        end = m.end()
+        hits.append(RawHit(m.start("n"), end, Category.ORG, 0.9, "rules", "english company suffix"))
+    # "X ושות'" (law / accounting firms)
+    for m in re.finditer(rf"(?P<n>{HW}(?:\s+{HW})?)\s+ושות[{GERESH}]", text):
+        words = m.group("n").split()
+        if words[0] in ("דין", "חשבון") or words[0] in L.STOP_HE:
+            words = words[1:]
+        if words:
+            s = m.end("n") - len(" ".join(words)) if len(words) == 1 else m.start("n")
+            hits.append(RawHit(s, m.end(), Category.ORG, 0.8, "rules", "ושות'"))
+    # "חברת X [Y]" without a suffix: weaker
+    heads = _alt(["חברת", "קבוצת", "עמותת", "בנק", "עיריית", "מועצת", "קופת חולים"])
+    for m in re.finditer(rf"{PFX}(?P<h>{heads})\s+(?P<n>{HWH}(?:\s+{HWH})?|{EW}(?:\s+{EW})?)", text):
+        words = m.group("n").split()
+        while words and (words[-1] in L.STOP_HE or words[-1] in L.ORG_BREAK_HE):
+            words.pop()
+        if not words or words[0] in L.STOP_HE:
+            continue
+        if m.group("h") in ("חברת", "קבוצת", "עמותת") and words[0].startswith("ה"):
+            continue                                       # "חברת הביטוח" = a generic noun
+        name = " ".join(words)
+        s = m.start("h") if m.group("h") not in ("חברת", "קבוצת", "עמותת") else m.start("n")
+        hits.append(RawHit(s, m.start("n") + len(name), Category.ORG, 0.65, "rules", "head + name"))
+    return hits
+
+
+# ------------------------------------------------------------------ LOCATION
+_CITY_HE = _alt(L.CITIES_HE)
+_CITY_EN = _alt(L.CITIES_EN)
+_STREET_HE = _alt(L.STREET_WORDS_HE)
+
+
+def _locations(text: str) -> list[RawHit]:
+    hits: list[RawHit] = []
+    # street address: [ב|מ]רחוב NAME [NAME] NUMBER [, ] [CITY]
+    for m in re.finditer(rf"{PFX}(?:{_STREET_HE})\s+(?P<a>(?:{HW}\s+){{1,3}}\d{{1,4}}[א-ה]?"
+                         rf"(?:\s*,?\s*(?:{_CITY_HE}))?){WB_AFTER}", text):
+        hits.append(RawHit(m.start("a"), m.end("a"), Category.LOCATION, 0.9, "rules", "street address"))
+    # address with no street word: "NAME NUMBER, CITY" / "NAME NUMBER CITY"
+    for m in re.finditer(rf"(?:^|(?<=[\s,]))(?P<a>{HW}(?:\s+{HW})?\s+\d{{1,4}}\s*,?\s*(?:{_CITY_HE})){WB_AFTER}", text):
+        words = m.group("a").split()
+        s = m.start("a")
+        if _strip_prefix(words[0], set(L.STREET_WORDS_HE)):     # "מרחוב הרצל 10 ..." -> "הרצל 10 ..."
+            if len(words) < 4:
+                continue
+            s = m.start("a") + m.group("a").index(words[1], len(words[0]))
+        elif words[0] in L.STOP_HE:
+            continue
+        hits.append(RawHit(s, m.end("a"), Category.LOCATION, 0.8, "rules", "name number city"))
+    for m in re.finditer(rf"{PFX}(?P<c>{_CITY_HE}){WB_AFTER}", text):
+        if m.group("c") in L.STREET_WORDS_HE and re.match(rf"\s+{HW}\s+\d", text[m.end():]):
+            continue                                       # "שדרות רוטשילד 45" is a street, not the city
+        hits.append(RawHit(m.start("c"), m.end("c"), Category.LOCATION, 0.75, "rules", "city"))
+    for m in re.finditer(rf"\b(?P<c>{_CITY_EN})\b", text):
+        hits.append(RawHit(m.start("c"), m.end("c"), Category.LOCATION, 0.75, "rules", "city (en)"))
+    for m in re.finditer(rf"\b\d{{1,5}}\s+(?:{EW}\s+){{1,3}}(?:{_alt(L.STREET_WORDS_EN)})", text):
+        hits.append(RawHit(m.start(), m.end(), Category.LOCATION, 0.85, "rules", "english street address"))
+    return hits
+
+
+# ------------------------------------------------------------------ PROJECT
+def _projects(text: str) -> list[RawHit]:
+    hits: list[RawHit] = []
+    words = _alt(L.PROJECT_WORDS)
+    stop = set(L.STOP_HE) | {"נספח", "סעיף", "שלב", "מס'", "החדש", "הזה", "זה"}
+    for m in re.finditer(rf"{PFX}(?:{words})\s+(?P<n>(?:{HW}|\"[^\"]{{2,30}}\"|“[^”]{{2,30}}”)(?:\s+{HW}){{0,2}}"
+                         rf"|{EW}(?:\s+{EW}){{0,2}})", text):
+        name = m.group("n")
+        parts = name.split()
+        while parts and (parts[-1] in stop or set(parts[-1]) <= set(L.HEB_PREFIXES)):
+            parts.pop()
+        if not parts or parts[0] in stop or parts[0].startswith("ה") and len(parts) == 1:
+            continue
+        name = " ".join(parts).strip('"“”')
+        s = text.find(name, m.start("n"))
+        hits.append(RawHit(s, s + len(name), Category.PROJECT, 0.75, "rules", "project + name"))
+    return hits
+
+
+# ------------------------------------------------------------------ AMOUNT / DATE
+NUM = r"\d{1,3}(?:[,\u202F\u00A0 ]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"
+_CUR_AFTER = _alt(L.CURRENCY_AFTER)
+_CUR_BEFORE = _alt(L.CURRENCY_BEFORE)
+_MAG = _alt(L.MAGNITUDE)
+AMOUNT_RE = re.compile(
+    rf"(?<![\d.,])(?:"
+    rf"(?:{_CUR_BEFORE})\s?(?:{NUM})(?:\s*(?:{_MAG}))?"
+    rf"|(?:{NUM})(?:\s*(?:{_MAG}))?\s?(?:{_CUR_AFTER})"
+    rf"|(?:{NUM})\s+(?:{_MAG})\s+(?:{_CUR_AFTER})"
+    rf")(?![{H}A-Za-z0-9])"
+)
+_MON_HE = _alt(L.MONTHS_HE)
+_MON_EN = _alt(L.MONTHS_EN)
+DATE_RE = re.compile(
+    rf"(?<![\d/.])(?<!\d-)(?:"
+    rf"(?:0?[1-9]|[12]\d|3[01])[/.\-](?:0?[1-9]|1[0-2])[/.\-](?:19|20)\d{{2}}"
+    rf"|(?:19|20)\d{{2}}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])"
+    rf"|(?:0?[1-9]|[12]\d|3[01])\s+(?:[בל])?(?:{_MON_HE})\s+(?:19|20)\d{{2}}"
+    rf"|(?:0?[1-9]|[12]\d|3[01])\s+(?:{_MON_EN})\.?,?\s+(?:19|20)\d{{2}}"
+    rf"|(?:{_MON_EN})\.?\s+(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?,?\s+(?:19|20)\d{{2}}"
+    rf"|(?:[בל])?(?:{_MON_HE})\s+(?:19|20)\d{{2}}"
+    rf")(?![\d/.\-]\d)"
+)
+
+
+def _amounts(text: str) -> list[RawHit]:
+    return [RawHit(m.start(), m.end(), Category.AMOUNT, 0.9, "regex", "number + currency")
+            for m in AMOUNT_RE.finditer(text)]
+
+
+def _dates(text: str) -> list[RawHit]:
+    out = []
+    for m in DATE_RE.finditer(text):
+        s = m.start()
+        if text[s] in "בל" and not text[s:s + 2].isdigit() and text[s + 1:].startswith(tuple(L.MONTHS_HE)):
+            s += 1
+        out.append(RawHit(s, m.end(), Category.DATE, 0.9, "regex", "date"))
+    return out
+
+
+# ------------------------------------------------------------------ dictionary
+def dictionary_hits(text: str, terms: list[DictionaryTerm]) -> list[RawHit]:
+    hits = []
+    for t in terms:
+        term = t.term.strip()
+        if not term:
+            continue
+        flags = re.I if term.isascii() else 0
+        for m in re.finditer(rf"{PFX}(?P<t>{re.escape(term)}){WB_AFTER}", text, flags):
+            hits.append(RawHit(m.start("t"), m.end("t"), t.category, 0.99, "dictionary", "org dictionary"))
+    return hits
+
+
+def find_entities(text: str) -> list[RawHit]:
+    return _persons(text) + _orgs(text) + _locations(text) + _projects(text) + _amounts(text) + _dates(text)
