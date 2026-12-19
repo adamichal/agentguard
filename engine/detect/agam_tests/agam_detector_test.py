@@ -254,3 +254,17 @@ def test_text_file_input(tmp_path):
 def test_xlsx_not_yet_supported(tmp_path):
     with pytest.raises(NotImplementedError):
         extract_file(tmp_path / "a.xlsx")
+
+
+# ---------------------------------------------------------------------------- NER span clean-up
+@pytest.mark.parametrize("text,s,e,cat,want", [
+    ("Contact John Carter today", 8, 17, Category.PERSON, "John Carter"),       # cut sub-word
+    ("נפגשנו בחיפה אתמול", 7, 12, Category.LOCATION, "חיפה"),                  # prefix ב
+    ("טבע ובנק הפועלים", 4, 16, Category.ORG, "בנק הפועלים"),                  # prefix ו
+    ("השתתפו: צביה מרגלית ושגית נחמיאס.", 21, 24, Category.PERSON, "שגית"),     # partial word + ו
+    ("בבית משפט השלום בבאר שבע", 0, 24, Category.ORG, None),                     # generic institution
+])
+def test_ner_span_fix(text, s, e, cat, want):
+    from engine.detect.agam_ner import fix_span
+    got = fix_span(text, s, e, cat)
+    assert (text[got[0]:got[1]] if got else None) == want

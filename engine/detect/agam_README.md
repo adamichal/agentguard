@@ -50,8 +50,9 @@ set AGENTGUARD_NER_ONNX=C:\models\dictabert-ner-onnx   # an ONNX export instead 
 python -m pytest engine/detect/agam_tests/agam_ner_test.py -q
 ```
 
-The NER layer was written without access to the model weights and has **not been run yet**;
-`agam_ner_test.py` is the check. Not done yet: Presidio integration, model compression, GLiNER /
+Tested on 19.12.2026 on a Windows laptop (CPU): `agam_ner_test.py` passes, and
+`agam_eval_report.md` compares the combinations — **rules + dictabert-ner is the best one**
+(F1 0.96 vs 0.94 for rules alone), dictabert-joint is slower and not better. Not done yet: Presidio integration, model compression, GLiNER /
 DictaLM-LoRA experiments, Prompt Guard 2 / PIGuard baselines, and the 50-document evaluation.
 
 ## Tests
@@ -65,3 +66,11 @@ must_not_find), the Finding contract, each layer, the policy filter and a 150k-c
 The real-PDF test is skipped where `pymupdf` is missing; the same PDF text is also checked as segments.
 
 Outputs for the other modules (sprint, 20.12): `fixtures/outputs/agam_*.findings.json`.
+
+## Evaluation
+
+```
+python -m engine.detect.agam_eval --models ner joint --ner-only --out fixtures/outputs/agam_eval_results.json --md engine/detect/agam_eval_report.md
+```
+
+Labeled set: `fixtures/agam_eval/agam_eval_set.json` (24 synthetic documents, Hebrew/English/mixed).

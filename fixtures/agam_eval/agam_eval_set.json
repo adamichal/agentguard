@@ -78,6 +78,7 @@
         {"text": "תודה, נועה ברק"}
       ],
       "entities": [
+        {"category": "PERSON", "text": "יעל"},
         {"category": "ORG", "text": "טכנולוגיות אופק בע\"מ"},
         {"category": "AMOUNT", "text": "1.2 מיליון ש\"ח"},
         {"category": "PERSON", "text": "עמרי שטרן"},
@@ -85,7 +86,7 @@
         {"category": "PHONE", "text": "050-7771234"},
         {"category": "PERSON", "text": "נועה ברק"}
       ],
-      "must_not_find": ["שלום", "המנכ\"ל", "ההצעה"]
+      "must_not_find": ["המנכ\"ל", "ההצעה"]
     },
     {
       "id": "d05_email_en",

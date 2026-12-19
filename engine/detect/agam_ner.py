@@ -90,11 +90,9 @@ class DictaNer:
             cat = LABELS.get(str(ent.get("entity_group", "")).upper())
             if cat is None:
                 continue
-            s, e = int(ent["start"]), int(ent["end"])
-            while s < e and chunk[s].isspace():
-                s += 1
-            if e > s:
-                out.append(RawHit(off + s, off + e, cat, float(ent.get("score", 0.8)), "ner", "dictabert"))
+            span = fix_span(chunk, int(ent["start"]), int(ent["end"]), cat)
+            if span:
+                out.append(RawHit(off + span[0], off + span[1], cat, float(ent.get("score", 0.8)), "ner", "dictabert"))
         return out
 
     def _find_joint(self, chunk: str, off: int) -> list[RawHit]:
@@ -112,8 +110,49 @@ class DictaNer:
             if i < 0:
                 continue
             pos = i + len(phrase)
-            out.append(RawHit(off + i, off + i + len(phrase), cat, 0.85, "ner", "dictabert-joint"))
+            span = fix_span(chunk, i, i + len(phrase), cat)
+            if span:
+                out.append(RawHit(off + span[0], off + span[1], cat, 0.85, "ner", "dictabert-joint"))
         return out
+
+
+_WORD_CHARS = set("'\"׳״-")
+_PREFIX_LETTERS = "ובכלמשה"
+# generic institutions that NER tags as ORG but are not sensitive (legal documents are full of them)
+_GENERIC_ORG = ("בית משפט", "בית המשפט", "בית הדין", "משאבי אנוש")
+
+
+def _is_word_char(ch: str) -> bool:
+    return ch.isalnum() or ch in _WORD_CHARS
+
+
+def fix_span(text: str, s: int, e: int, cat: Category) -> tuple[int, int] | None:
+    """Clean a model span: grow it to whole words (sub-word pieces cut names short),
+    drop attached Hebrew prefix letters ("בחיפה" -> "חיפה", "ובנק" -> "בנק"), trim punctuation."""
+    while s > 0 and _is_word_char(text[s - 1]):
+        s -= 1
+    while e < len(text) and _is_word_char(text[e]):
+        e += 1
+    while s < e and not text[s].isalnum():
+        s += 1
+    while e > s and not text[e - 1].isalnum() and text[e - 1] not in "'׳":
+        e -= 1
+    if e - s < 2:
+        return None
+    from engine.detect import agam_lexicon as L  # noqa: PLC0415
+    known = ({c.split()[0] for c in L.CITIES_HE} | L.FIRST_NAMES_HE | set(L.ORG_HEADS_HE)
+             | {"בית", "בנק", "עיריית", "מרכז", "משרד", "רחוב"})
+    word = text[s:e].split()[0]
+    for i in (2, 1):
+        pre, rest = word[:i], word[i:]
+        if len(rest) >= 2 and all(c in _PREFIX_LETTERS for c in pre) and word not in known and \
+                (rest in known or (pre == "ו" and len(rest) >= 3)):
+            s += i
+            break
+    span = text[s:e]
+    if cat == Category.ORG and any(span.startswith(g) for g in _GENERIC_ORG):
+        return None
+    return s, e
 
 
 def _windows(text: str, size: int):
