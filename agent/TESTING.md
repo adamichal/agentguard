@@ -103,3 +103,13 @@ Seen but not mine: the restore window is taller than a 1080p laptop screen at 12
 - Open dialog, 3 files together (`lease_agreement.docx`, `customers.xlsx`, `claim_letter.pdf`): one window, red injection banner quoting the PDF's and the Excel file's hidden instructions (English and Hebrew); approved: all three attached as clean copies. Clean copies re-read: no real value left (ID, phone, emails, card, name), tokens only. PASS.
 - `events.jsonl`: 3 `risk_remediated` file events, no file names or values. PASS.
 - Not run: ChatGPT apps with the real engine, cancel/X paths, real extension. Windows' own dialog rejects several absolute paths typed in the name box (not our code); pick the files in the list instead.
+
+### 20.12 live run: both ChatGPT apps with Agam's real engine (same packaged build, test-input mode, throwaway data folder)
+| App | typed text | cancel button | X-close | 3 files via dialog | Ctrl+V files |
+|---|---|---|---|---|---|
+| New ChatGPT | PASS (`PERSON_001`, `ID_001`, ...; sent as tokens) | PASS (nothing sent, box keeps text) | not run | PASS (one window, injection banner for PDF + Excel, all 3 attached) | not run |
+| ChatGPT Classic | PASS (window with the same findings) | not run | PASS (= cancel, text stays) | not run | PASS (2 files, one window, injection banner, both attached) |
+- Clean copies of all runs re-read: no ID, phone, email, card or injection address left. `events.jsonl`: only `risk_remediated`, no names or values.
+- Classic shows "This app will retire on January 30, 2027": lowest priority of the three apps.
+- Left in the apps (drafts, not sent): new ChatGPT has 3 clean attachments in its box; Classic has 2 clean attachments plus the typed text WITH the fake original values (unscanned draft, never sent).
+- Still not run anywhere: Save dialog, tray Quit, the real browser extension.
