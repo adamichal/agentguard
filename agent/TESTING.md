@@ -92,3 +92,8 @@ Seen but not mine: the restore window is taller than a 1080p laptop screen at 12
 - `budget_clean.xlsx`: no findings, no review needed.
 - Needs `openpyxl` installed (added to `agent/requirements.txt`); without it Excel is reported as not scanned (fail-safe).
 - Not yet done: the same through the live desktop apps, speed on a 20-page file with DictaBERT, rebuilt installer with the new dependencies.
+
+### 20.12 follow-up: installer with Agam's engine
+- Silent install of the rebuilt `AgentGuard-Setup.exe` (Agam's branch merged in a temp copy): exit 0; installed relay + agent (throwaway data folder) turned `ת.ז 123456782 והמייל a.b@example.com` into `ID_001` / `EMAIL_001`; silent uninstall exit 0 removed app folder, Chrome/Edge host keys and the Run entry; user data kept.
+- Speed (rules only, DictaBERT/transformers not installed on this PC): ~420-paragraph Hebrew Word file (~20 pages, 3,362 findings): scan 3.2 s, finalize 3.0 s. Full NER speed not measured.
+- Still open: real detector through the live desktop apps; the same with the extension.
