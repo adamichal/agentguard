@@ -67,6 +67,10 @@ class NmOutcome:
     job_id: str = ""
 
 
+class RequestCancelled(Exception):
+    """The extension cancelled the request before the employee had to decide anything."""
+
+
 class NullReporter:
     def report(self, event) -> None:  # noqa: D401
         pass
@@ -125,17 +129,25 @@ class AgentService:
         return reply.model_dump()
 
     # ------------------------------------------------------------------ one job
-    def _run_job(self, job: Job, policy, allow_drop: bool, stage: Callable[[str], None] | None = None):
+    def _run_job(self, job: Job, policy, allow_drop: bool, stage: Callable[[str], None] | None = None,
+                 cancel: threading.Event | None = None):
         """The shared core: scan -> window (if needed) -> finalize -> events. Returns the JobResult.
         `stage` is told "scanning" / "waiting_for_employee" / "preparing" (the extension shows them and needs
         a sign of life at least once a minute)."""
         note = stage or (lambda _s: None)
+        if cancel is not None and cancel.is_set():
+            raise RequestCancelled()                       # cancelled while waiting in the queue: do not even scan
         note("scanning")
         scan = self.engine.scan(job, policy)
         timed_out = False
+        if cancel is not None and cancel.is_set():
+            raise RequestCancelled()                       # cancelled during the scan: do not open the window
         if scan.needs_review:
             note("waiting_for_employee")
-            decision = self.worker.review(job, scan, policy, {"allow_drop": allow_drop})
+            options = {"allow_drop": allow_drop}
+            if cancel is not None:
+                options["cancel_event"] = cancel           # the window is closed if the extension cancels meanwhile
+            decision = self.worker.review(job, scan, policy, options)
             timed_out = bool(getattr(self.worker, "last_timed_out", False))
             decision = enforce_block_mode(decision, scan, policy.enforcement,
                                           [c.value for c in policy.block_categories])
@@ -198,16 +210,17 @@ class AgentService:
 
     # ------------------------------------------------------------------ Native Messaging (nm.py) entry points
     def scan_for_nm(self, app: str, text: str | None, files: list[InFile], conversation_id: str | None = None,
-                    on_stage: Callable[[str], None] | None = None) -> NmOutcome:
+                    on_stage: Callable[[str], None] | None = None,
+                    cancel: threading.Event | None = None) -> NmOutcome:
         """One extension request (text and/or files already assembled in memory). Blocks until the employee decided."""
         channel = "desktop" if app.endswith("_desktop") else "web"
         try:
             return self.queues.submit(channel, lambda: self._process_nm(app, text, files, conversation_id,
-                                                                        on_stage)).result()
+                                                                        on_stage, cancel)).result()
         except Exception as exc:  # noqa: BLE001
             return NmOutcome("error", error=ErrorInfo(code="internal", message=f"{type(exc).__name__} in the agent"))
 
-    def _process_nm(self, app, text, files, conversation_id, on_stage) -> NmOutcome:
+    def _process_nm(self, app, text, files, conversation_id, on_stage, cancel=None) -> NmOutcome:
         policy = self.policies.current()
         job_id = str(uuid.uuid4())
         job_dir = self.work_dir / job_id
@@ -225,7 +238,7 @@ class AgentService:
             job = Job(job_id=job_id, channel="desktop" if app.endswith("_desktop") else "web", app=app,
                       text=text or None, files=jfiles, scope_id=scope,
                       created_at=datetime.now(timezone.utc), **extra)
-            result = self._run_job(job, policy, allow_drop=True, stage=on_stage)
+            result = self._run_job(job, policy, allow_drop=True, stage=on_stage, cancel=cancel)
             if result.status == "error":
                 return NmOutcome("error", error=result.error or ErrorInfo(code="internal", message="scan failed"),
                                  job_id=job_id)
@@ -236,6 +249,8 @@ class AgentService:
                            by_id[o.file_id].file_type, Path(o.path).read_bytes()) for o in result.files]
             text_out = None if text is None else (result.text if result.text is not None else text)
             return NmOutcome("release", text=text_out, files=out, job_id=job_id)
+        except RequestCancelled:
+            return NmOutcome("cancel", text=text, job_id=job_id)
         except Exception as exc:  # noqa: BLE001
             return NmOutcome("error", error=ErrorInfo(code="internal", message=f"{type(exc).__name__} in the agent"))
         finally:

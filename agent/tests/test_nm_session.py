@@ -308,3 +308,51 @@ def test_conversation_id_keeps_tokens_across_messages_when_the_policy_asks_for_i
     b = of_type(r({"v": 1, "type": "scan_text", "req_id": "2", "app": "claude", "text": f"x {VALID_ID}",
                    "conversation_id": "c1"}), "verdict")[0]["text"]
     assert (a, b) == ("ID_001", "x ID_001")
+
+
+class WaitsForCancel:
+    """A worker like the real window: stays open until the request is cancelled from outside."""
+    def __init__(self):
+        self.calls, self.opened, self.last_timed_out = 0, threading.Event(), False
+
+    def review(self, job, scan, policy, options=None):
+        from agent.pipeline.worker import cancel_decision
+        self.calls += 1
+        self.opened.set()
+        (options or {})["cancel_event"].wait(10)
+        return cancel_decision(job.job_id)
+
+
+def test_cancel_closes_the_approval_window_that_is_already_open(tmp_path, engine):
+    worker = WaitsForCancel()
+    svc, _ = make_service(tmp_path, engine, worker)
+    r = Run(svc)
+    r({"v": 1, "type": "scan_text", "req_id": "w", "app": "claude", "text": VALID_ID}, wait=False)
+    assert worker.opened.wait(5)
+    t = time.time()
+    r({"v": 1, "type": "cancel", "req_id": "w"}, wait=False)
+    r.wait_idle(3)                                           # the window gave up at once, not after its own timeout
+    assert time.time() - t < 3
+    assert of_type(r.out, "verdict") == [] and of_type(r.out, "error") == []
+
+
+def test_cancel_of_a_queued_request_never_opens_a_window(tmp_path, engine):
+    first_open, let_first_go = threading.Event(), threading.Event()
+    calls = []
+
+    def worker_fn(job, scan):
+        calls.append(job.job_id)
+        first_open.set()
+        let_first_go.wait(5)
+        return WorkerDecision(job_id=job.job_id, action="approve", decided_at=datetime.now(timezone.utc))
+    svc, _ = make_service(tmp_path, engine, Scripted(worker_fn))
+    r = Run(svc)
+    r({"v": 1, "type": "scan_text", "req_id": "one", "app": "claude", "text": VALID_ID}, wait=False)
+    assert first_open.wait(5)
+    r({"v": 1, "type": "scan_text", "req_id": "two", "app": "claude", "text": VALID_ID}, wait=False)   # waits in the queue
+    time.sleep(0.3)
+    r({"v": 1, "type": "cancel", "req_id": "two"}, wait=False)
+    let_first_go.set()
+    r.wait_idle()
+    assert len(calls) == 1                                   # the cancelled one never reached a window
+    assert [v["req_id"] for v in of_type(r.out, "verdict")] == ["one"]

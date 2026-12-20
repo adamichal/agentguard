@@ -152,3 +152,19 @@ def test_conversation_scope_keeps_tokens_across_messages(tmp_path, engine):
     b = svc.handle(req(f"again {VALID_ID}", conversation_id="c1"))["text"]
     c = svc.handle(req(f"{VALID_ID} {'987654324'}", conversation_id="c2"))["text"]
     assert a == "ID_001" and b == "again ID_001" and c.startswith("ID_001")
+
+
+def test_subprocess_worker_kills_its_window_when_cancelled(tmp_path, engine, policy):
+    import sys
+    import threading
+    from agent.pipeline.worker import SubprocessWorker
+    from agent.tests.test_engine import make_job
+    job = make_job(tmp_path, text=VALID_ID)
+    scan = engine.scan(job, policy)
+    w = SubprocessWorker(review_timeout_seconds=30)
+    w.cmd = [sys.executable, "-c", "import time; time.sleep(60)"]        # stands in for a window that nobody closes
+    cancel = threading.Event()
+    threading.Timer(0.7, cancel.set).start()
+    t = time.time()
+    decision = w.review(job, scan, policy, {"cancel_event": cancel})
+    assert decision.action == "cancel" and time.time() - t < 5 and not w.last_timed_out

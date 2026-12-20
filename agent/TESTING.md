@@ -113,3 +113,9 @@ Seen but not mine: the restore window is taller than a 1080p laptop screen at 12
 - Classic shows "This app will retire on January 30, 2027": lowest priority of the three apps.
 - Left in the apps (drafts, not sent): new ChatGPT has 3 clean attachments in its box; Classic has 2 clean attachments plus the typed text WITH the fake original values (unscanned draft, never sent).
 - Still not run anywhere: Save dialog, tray Quit, the real browser extension.
+
+### 20.12 follow-up fixes (Michal's review of PR #10), branch `may/followup-fixes`
+1. Block mode: replacement text of a locked op can no longer be edited (`agent/worker_ui/decision.py`; test `test_block_mode_ignores_edited_replacement_of_a_locked_op`).
+2. Cancel from the extension now stops the work: a request cancelled while queued never scans, one cancelled during the scan never opens the window, and an open window is closed (`SubprocessWorker` kills it). Tests in `test_nm_session.py` / `test_service.py`; live check with the source agent: 2 window processes while open, 0 three seconds after the cancel. The scan itself still runs to its end once started (not interruptible).
+3. Vault `retention_days` comes from the policy's `mapping_retention_days` at agent start (was hard-coded 7); a policy change applies after a restart.
+4. Open question for Yair (not changed): in block mode an unscannable file (scanned PDF, unsupported type) can still be sent as the original.

@@ -74,6 +74,7 @@ class NmSession:
         self._uploads: dict[str, _Upload] = {}
         self._inflight: set[str] = set()
         self._cancelled: set[str] = set()
+        self._cancel_events: dict[str, threading.Event] = {}      # set when the extension cancels an in-flight request
 
     # ------------------------------------------------------------------ plumbing
     def _send(self, msg) -> None:
@@ -178,6 +179,9 @@ class NmSession:
             self._uploads.pop(req_id, None)
             if req_id in self._inflight:
                 self._cancelled.add(req_id)          # the answer will be dropped when the scan ends
+                ev = self._cancel_events.get(req_id)
+                if ev is not None:
+                    ev.set()                         # ... and the scan / approval window stop now
         # no reply, ever: the request may already be finished
 
     # ------------------------------------------------------------------ one scan, on its own thread
@@ -186,6 +190,7 @@ class NmSession:
             if req_id in self._inflight:
                 raise RequestError("bad_request", "A request with this req_id is already in progress.")
             self._inflight.add(req_id)
+            self._cancel_events[req_id] = threading.Event()
         threading.Thread(target=self._scan_thread, args=(req_id, app, text, files, conversation_id),
                          daemon=True, name=f"nm-scan-{req_id[:8]}").start()
 
@@ -205,11 +210,13 @@ class NmSession:
         try:
             self._progress(req_id, "scanning", 0, total)
             threading.Thread(target=beat, daemon=True).start()
-            outcome = self.service.scan_for_nm(app, text, files, conversation_id, on_stage)
+            outcome = self.service.scan_for_nm(app, text, files, conversation_id, on_stage,
+                                               cancel=self._cancel_events.get(req_id))
         finally:
             done.set()
         with self._lock:
             self._inflight.discard(req_id)
+            self._cancel_events.pop(req_id, None)
             cancelled = req_id in self._cancelled
             self._cancelled.discard(req_id)
         if cancelled:

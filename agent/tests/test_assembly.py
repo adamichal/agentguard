@@ -59,3 +59,15 @@ def test_relay_binary_as_chrome_starts_it(home):
     p.stdin.close()
     p.wait(10)
     assert reply["error"]["code"] == "agent_unavailable" and reply["req_id"] == "z"
+
+
+def test_vault_retention_comes_from_the_policy(home, monkeypatch):
+    import agent.pipeline.assembly as A
+    from agent.pipeline.policy import PolicyStore
+    from mocks.mock_engine import MockEngine
+    seen = []
+    monkeypatch.setattr(A, "build_engine", lambda work, use_mock, retention_days=7: (
+        seen.append(retention_days), MockEngine(work_dir=work))[1])
+    monkeypatch.setattr(PolicyStore, "current", lambda self: type("P", (), {"mapping_retention_days": 3})())
+    build_service(use_mock=False, headless=True)
+    assert seen == [3]

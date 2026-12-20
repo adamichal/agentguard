@@ -23,7 +23,7 @@ from .worker import AutoApproveWorker, SubprocessWorker
 log = logging.getLogger("agentguard")
 
 
-def build_engine(work: Path, use_mock: bool) -> RealEngine:
+def build_engine(work: Path, use_mock: bool, retention_days: int = 7) -> RealEngine:
     if use_mock:
         from mocks.mock_engine import MockEngine
         return MockEngine(work_dir=work)
@@ -46,8 +46,7 @@ def build_engine(work: Path, use_mock: bool) -> RealEngine:
         log.warning("engine.detect / engine.plan not in main yet: using the MOCK detector and planner")
         from mocks.mock_engine import MockDetector, MockPlanner
         detector, planner = MockDetector(), MockPlanner()
-    policy_days = 7
-    vault = EncryptedVault(config.data_dir() / "vault.db", retention_days=policy_days)
+    vault = EncryptedVault(config.data_dir() / "vault.db", retention_days=retention_days)
     return RealEngine(adapters, detector, planner, vault, work)
 
 
@@ -58,6 +57,7 @@ def build_service(use_mock: bool = False, headless: bool = False) -> AgentServic
              if ident.get("server_url") else None)
     policies = PolicyStore(config.data_dir(), fetch)
     worker = AutoApproveWorker() if headless else SubprocessWorker()
-    return AgentService(build_engine(work, use_mock), policies, worker,
+    days = getattr(policies.current(), "mapping_retention_days", 7)     # the vault purges old mappings when it opens
+    return AgentService(build_engine(work, use_mock, days), policies, worker,
                         JsonlReporter(config.data_dir() / "events.jsonl"), work,
                         ident["device_id"], ident["employee_id"])

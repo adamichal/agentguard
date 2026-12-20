@@ -1,7 +1,8 @@
 """Pure logic of the worker window (no GUI), so it is unit-tested.
 
 Block mode: with enforcement == "block", items that contain a finding in policy.block_categories
-cannot be released as "original", and their ops for those categories cannot be switched off.
+cannot be released as "original", their ops for those categories cannot be switched off, and the
+replacement text of those ops cannot be edited.
 This is enforced here AND shown in the UI (the button is hidden); the UI is never the only guard.
 """
 from __future__ import annotations
@@ -48,8 +49,11 @@ def decision_from_ui(job_id: str, ui: dict, scan: ScanResult, enforcement: str,
             for o in raw.get("overrides", []):
                 if o.get("op_id") not in valid_ops:
                     return cancel
-                enabled = bool(o.get("enabled", True)) or o["op_id"] in op_locked
+                is_locked = o["op_id"] in op_locked
+                enabled = bool(o.get("enabled", True)) or is_locked
                 repl = o.get("replacement")
+                if is_locked:
+                    repl = None            # a locked op keeps the planner's replacement: no typing the real value back in
                 overrides.append(OpOverride(op_id=o["op_id"], enabled=enabled,
                                             replacement=repl if isinstance(repl, str) else None))
             seen[item.item_id] = ItemDecision(item_id=item.item_id, action=action, overrides=overrides)
