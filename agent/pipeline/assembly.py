@@ -1,7 +1,7 @@
 """Wires the real parts together. Anything not in main yet falls back to a mock and says so.
 
-Agam's detector/planner (engine/detect, engine/plan) and xlsx adapter are not in main as of 16.12:
-when they land, replace the marked lines. The rest is real: Michal's pdf/docx adapters and the
+Agam's detector/planner (engine/detect, engine/plan) and xlsx adapter are imported when present (her PR to main,
+branch `agam`); until they are in main the mock detector/planner are used. The rest is real: Michal's pdf/docx adapters and the
 encrypted vault.
 """
 from __future__ import annotations
@@ -33,15 +33,15 @@ def build_engine(work: Path, use_mock: bool) -> RealEngine:
     from engine.vault.encrypted import default_key_store   # noqa: F401  (DPAPI on Windows)
 
     adapters = {FileType.DOCX: DocxAdapter(), FileType.PDF: PdfAdapter()}
-    try:                                                   # TODO(Agam): xlsx adapter
-        from engine.adapters.xlsx import XlsxAdapter       # type: ignore[attr-defined]
+    try:                                                   # Agam's xlsx adapter (renamed 20.12)
+        from engine.adapters.xlsx import XlsxAdapter
         adapters[FileType.XLSX] = XlsxAdapter()
     except ImportError:
         log.warning("xlsx adapter not available yet: Excel files are reported as not scanned")
-    try:                                                   # TODO(Agam): detector + planner
-        from engine.detect import make_detector            # type: ignore[attr-defined]
-        from engine.plan import make_planner               # type: ignore[attr-defined]
-        detector, planner = make_detector(), make_planner()
+    try:                                                   # Agam's detector + planner (renamed 20.12)
+        from engine.detect import HybridDetector
+        from engine.plan import PseudonymPlanner
+        detector, planner = HybridDetector(), PseudonymPlanner()
     except ImportError:
         log.warning("engine.detect / engine.plan not in main yet: using the MOCK detector and planner")
         from mocks.mock_engine import MockDetector, MockPlanner
