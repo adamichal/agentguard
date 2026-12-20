@@ -83,3 +83,12 @@ Agent started without `--mock`. Fixtures `lease_agreement.docx` + `claim_letter.
 - Tray (stand-alone check): green shield "AgentGuard: פעיל"; menu: restore, open data folder, quit.
 - Restore window (Michal's panel) from the tray: pasted `Dear ID_001, ...` -> `Dear 123456782, ...`, "1 value replaced".
 Seen but not mine: the restore window is taller than a 1080p laptop screen at 125% scaling (the Copy button sits at the bottom edge).
+
+## Real engine from Agam's branch (20.12, temporary merge, throwaway data folder)
+
+`HybridDetector` + `PseudonymPlanner` + `XlsxAdapter` through the agent's engine on the six shared fixtures, then `finalize` (approve all):
+- `lease_agreement.docx`, `claim_letter.pdf`: IDs, names, phones, emails, IBAN, cards found; hidden text flagged as PROMPT_INJECTION.
+- `customers.xlsx`, `salary_report.xlsx`: coverage full, findings incl. IDs, bank accounts, hidden content, injection; clean copy produced.
+- `budget_clean.xlsx`: no findings, no review needed.
+- Needs `openpyxl` installed (added to `agent/requirements.txt`); without it Excel is reported as not scanned (fail-safe).
+- Not yet done: the same through the live desktop apps, speed on a 20-page file with DictaBERT, rebuilt installer with the new dependencies.
