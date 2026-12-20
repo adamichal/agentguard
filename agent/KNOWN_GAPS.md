@@ -5,11 +5,11 @@ be said out loud in the demo / to C². Updated 17.12.2026 by May.
 
 | # | Gap | Why | What happens today | Possible later fix |
 |---|---|---|---|---|
-| 1 | **Sending with the mouse** (send button) | a keyboard hook never sees a click, and the apps expose no accessibility tree, so the send button cannot be located | not held; protected: send with Enter, attach with the button / paste / dialog | see "Why mouse-send is a documented limit" below |
+| 1 | **Sending with the mouse** (send button), desktop apps only (the browser extension already intercepts the send click) | a keyboard hook never sees a click, and the apps expose no accessibility tree, so the send button cannot be located | not held; protected: send with Enter, attach with the button / paste / dialog | see "Why mouse-send is a documented limit" below |
 | 2 | **Drag-and-drop of files** into the app | the drop never goes through a key or a dialog | detected (tray warning, event `unresolved`), not held | none cheap; document "attach with the button or paste" |
 | 3 | **Text typed by software, not a physical keyboard** | the hook deliberately ignores injected keys (otherwise its own re-sent Enter loops). Affected: AutoHotkey, remote-desktop typing, on-screen keyboard, speech typing, password-manager auto-type, other automation | message is sent unscanned | accept injected keys but mark our own re-sent keys with a tag in `dwExtraInfo` (the test mode already does this: `AGENTGUARD_TEST_INPUT=1`), then drop the blanket rule |
 | 4 | **Apps other than Claude / ChatGPT** | out of scope | untouched | add to `TARGETS` in `capture.py` |
-| 5 | **Clean copies stay 7 days** in `%LOCALAPPDATA%\AgentGuard\clean` | apps attach by path and reuse the file | they hold pseudonyms only | needs May's / CISO approval, see CONTRACT_CHANGE.md |
+| 5 | **Clean copies stay 24 hours** in `%LOCALAPPDATA%\AgentGuard\clean` | apps attach by path | pseudonyms only for what the detector caught; a file re-attached after 24 h must be scanned again | 24 h chosen 20.12 (Michal's advice), Yair can still change it: one constant |
 | 6 | **Agent stopped or crashed** | nothing can scan | capture exits with it; the employee is NOT protected until the agent restarts (tray shows red while the agent is up but capture is down) | autostart + a watchdog task |
 | 7 | Browser channel never tested with the real extension | waiting for the pinned extension id | - | - |
 | 8 | Detection quality | the agent uses the mock detector until Agam's code is merged | IDs only | integration day 22.12 |

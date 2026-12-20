@@ -75,6 +75,10 @@ class NullReporter:
         return 0
 
 
+# How long a clean copy of a desktop file stays on disk (hours). Easy to change later if the CISO decides otherwise.
+CLEAN_COPY_RETENTION_HOURS = 24
+
+
 class AgentService:
     def __init__(self, engine: Engine, policies: PolicyStore, worker: Worker, reporter: EventReporter,
                  work_dir: Path, device_id: str, employee_id: str, allow_drop_web: bool = False,
@@ -89,8 +93,9 @@ class AgentService:
             self.engine.progress_callback = self._set_progress
         # Clean copies of desktop files live here, NOT in work_dir: Claude/ChatGPT attach files by path and
         # the same file is reused across chats, so the clean copy must outlive the job. They only contain
-        # pseudonyms. Purged after policy.mapping_retention_days (default 7), the same time the vault keeps
-        # the token mappings. Originals and scan copies are still deleted at once.
+        # pseudonyms, but only for what the detector caught, so they are purged after CLEAN_COPY_RETENTION_HOURS (24 h,
+        # decided 20.12 on Michal's advice; a later conversation re-scans the original anyway). The vault keeps the token
+        # mappings longer (mapping_retention_days). Originals and scan copies are still deleted at once.
         self.clean_dir = Path(clean_dir) if clean_dir else self.work_dir.parent / "clean"
 
     def _set_progress(self, done: int, total: int) -> None:
@@ -321,8 +326,7 @@ class AgentService:
 
     def purge_expired_clean_copies(self) -> int:
         """Delete clean copies older than the retention. Returns how many job folders were removed."""
-        days = getattr(self.policies.current(), "mapping_retention_days", 7)
-        limit = time.time() - days * 86400
+        limit = time.time() - CLEAN_COPY_RETENTION_HOURS * 3600
         removed = 0
         if not self.clean_dir.is_dir():
             return 0

@@ -52,12 +52,12 @@ def test_clean_copies_are_purged_after_the_retention(tmp_path, engine):
     out = svc.handle(scan(files=[src]))
     clean = out["files"][0]["path"]
     job_folder = svc.clean_dir / out["job_id"]
-    old = time.time() - 8 * 86400
+    old = time.time() - 25 * 3600
     os.utime(job_folder, (old, old))
     assert svc.purge_expired_clean_copies() == 1 and not os.path.exists(clean)
 
 
-def test_recent_clean_copies_are_not_purged(tmp_path, engine):
+def test_recent_clean_copies_are_not_purged(tmp_path, engine):   # younger than 24 h
     src = tmp_path / "a.txt"
     src.write_text(VALID_ID, encoding="utf-8")
     svc, _ = make_service(tmp_path, engine)

@@ -92,10 +92,12 @@ python -m venv .venv && .venv\Scripts\pip install -r requirements.txt -e contrac
 ```
 
 Decisions I made that you may want to veto:
-- **Clean copies of desktop files are kept for 7 days** (`%LOCALAPPDATA%\AgentGuard\clean`), not deleted right after
+- **Clean copies of desktop files are kept for 24 hours** (decided 20.12 with Michal's advice, pending Yair; was 7 days; constant `CLEAN_COPY_RETENTION_HOURS` in `agent/pipeline/service.py`) (`%LOCALAPPDATA%\AgentGuard\clean`), not deleted right after
   the paste as CLAUDE.md says. Reason (found 16.12 in a live test): Claude Desktop and the new ChatGPT attach files *by path*
-  and the team reuses the same file across chats, so a deleted clean copy cannot be opened. 7 days = Michal's
-  `mapping_retention_days`, after which the tokens cannot be restored anyway. The clean copy holds only pseudonyms;
+  and the team reuses the same file across chats, so a deleted clean copy cannot be opened. Michal's reasoning for 24 h:
+  the copy holds pseudonyms only for what the detector caught, anything it missed stays in the file, so it should live only long
+  enough for the app to read it; later chats re-attach the original and get a fresh scan (tokens of the new conversation). The vault
+  keeps mappings 7 days (`mapping_retention_days`). The clean copy holds only pseudonyms;
   originals and scan copies are still deleted at once. Needs May's and the CISO's approval before the pilot.
 - Pipe security uses a per-user secret key file (`%LOCALAPPDATA%\AgentGuard\pipe.key`) with
   `multiprocessing.connection`, not an explicit Windows ACL. Stricter ACL is possible later with pywin32.
@@ -111,7 +113,7 @@ Added since section 4 (all on `may/agent-core`, tests green: `pytest agent tests
   the new ChatGPT app and ChatGPT Classic (typed text), Claude Desktop (file paste, dialog). Details: `agent/desktop/DECISION.md`.
   Limits: see `agent/KNOWN_GAPS.md` (mouse send, drag-and-drop, software-injected typing, ...).
 - **Fail-safe prompts**: agent down / timeout / unreadable box / unknown file -> native Hebrew Yes/No box (default No), logged as `unresolved`.
-- **Clean copies are kept 7 days** (see the decision above), originals and scan copies deleted at once.
+- **Clean copies are kept 24 hours** (see the decision above), originals and scan copies deleted at once.
 - **Enrollment** (`python -m agent enroll --server https://... --code ...`): `POST /api/v1/enroll`, token kept under DPAPI.
   Request/response follow contract 8 of the team doc: `{enroll_code, employee_id, hostname}` -> `{device_id, device_token}`; the server's device_id replaces the local one.
 - **Installer pieces** (`agent/installer/`): registry/manifest logic (tested against a fake registry; nothing touched on a real PC),

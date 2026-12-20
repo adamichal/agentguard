@@ -65,7 +65,7 @@ Build: PyInstaller (see top) then `ISCC.exe /DSourceDir=... /DExtensionId=<id> /
   manifest; manifest `path` = the installed relay, `allowed_origins` = the id given at build time; autostart value in HKCU Run.
 - Installed agent (`--mock --headless`) and installed relay: hello_ack, progress, verdict with `ID_001` over the pipe.
 - Silent uninstall: exit 0; both keys, the Run value and the app folder removed. Data (`clean`, `events.jsonl`, `pipe.key`, logs)
-  stays on purpose (employee's clean copies for 7 days); a real "delete my data" step is not built.
+  stays on purpose (employee's clean copies for 24 hours); a real "delete my data" step is not built.
 Not tested: the wizard (no enrollment page yet), the installer on a clean second PC, SmartScreen warning for an unsigned exe.
 
 ## Enrollment page test, 17.12.2026
