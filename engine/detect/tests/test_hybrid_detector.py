@@ -26,7 +26,7 @@ from agentguard_contracts import (Action, Category, CategoryRule, DictionaryTerm
                                   Location, Segment)
 
 from engine.detect.hybrid_detector import (HybridDetector, default_policy, detect_file, detect_text,  # noqa: E402
-                                         extract_file)
+                                         extract_file, text_segments)
 from engine.detect.patterns import iban_valid, israeli_id_valid, luhn_valid  # noqa: E402
 
 FIXTURES = ROOT / "fixtures"
@@ -326,12 +326,21 @@ class _FakeNer:
         return [[] for _ in texts]
 
 
-def test_ner_is_skipped_on_long_items():
+def test_ner_is_skipped_on_long_items(caplog):
     fake = _FakeNer()
     det = HybridDetector(ner_layer=fake, ner_max_chars=100)
-    det.detect([Segment(segment_id="t:0", file_id="t", text="קצר",
-                           location=Location(file_type=FileType.TEXT))], default_policy())
-    assert fake.calls == 1 and not det.last_ner_skipped
-    det.detect([Segment(segment_id="t:0", file_id="t", text="א" * 500, location=Location(file_type=FileType.TEXT))],
-               default_policy())
-    assert fake.calls == 1 and det.last_ner_skipped
+    short = [Segment(segment_id="t:0", file_id="t", text="קצר", location=Location(file_type=FileType.TEXT))]
+    info = det.detect_with_info(short, default_policy())
+    assert fake.calls == 1 and info.ner_used and not info.ner_skipped
+    long = [Segment(segment_id="t:0", file_id="t", text="א" * 500, location=Location(file_type=FileType.TEXT))]
+    with caplog.at_level("WARNING"):
+        info = det.detect_with_info(long, default_policy())
+    assert fake.calls == 1 and info.ner_skipped and not info.ner_used and info.characters == 500
+    assert "NER skipped" in caplog.text
+    assert det.detect(long, default_policy()) == info.findings       # contract entry point unchanged
+    assert not hasattr(det, "last_ner_skipped")                      # no shared state between scans
+
+
+def test_detect_with_info_without_model():
+    info = HybridDetector(use_ner=False).detect_with_info(text_segments("דנה לוי"), default_policy())
+    assert not info.ner_used and not info.ner_skipped and info.findings

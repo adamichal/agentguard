@@ -117,7 +117,7 @@ def _persons(text: str) -> list[RawHit]:
         words = m.group("n").split()
         if all(w not in L.STOP_HE for w in words) and not words[0].startswith(("חברת", "ה")):
             hits.append(RawHit(m.start("n"), m.end("n"), Category.PERSON, 0.8, "rules", "role: name"))
-    for m in re.finditer(rf"(?P<n>{HW}\s+{HW})\s*,?\s*(?:ת[\"״]ז|ת\.ז|תעודת זהות|מס['׳] זהות)", text):
+    for m in re.finditer(rf"(?P<n>{HW}\s+{HW})\s*,?\s*(?:ת(?:\"\"?|״)ז|ת\.ז|תעודת זהות|מס['׳] זהות)", text):
         w1, w2 = m.group("n").split()
         first = _strip_prefix(w1, L.FIRST_NAMES_HE) or w1
         if w1 not in L.STOP_HE and w2 not in L.STOP_HE:
@@ -289,4 +289,12 @@ def dictionary_hits(text: str, terms: list[DictionaryTerm]) -> list[RawHit]:
 
 
 def find_entities(text: str) -> list[RawHit]:
-    return _persons(text) + _orgs(text) + _locations(text) + _projects(text) + _amounts(text) + _dates(text)
+    hits = _persons(text) + _orgs(text) + _locations(text) + _projects(text) + _amounts(text) + _dates(text)
+    for h in hits:
+        # a closing quote mark is never part of a name: '"ישראל ישראלי,דנה לוי"' -> 'דנה לוי'
+        # (a quote inside a word stays: בע"מ, נדל"ן; a trailing geresh stays: ושות')
+        while h.end - h.start > 1 and text[h.end - 1] in '"״' and h.category not in (Category.AMOUNT,):
+            h.end -= 1
+        while h.end - h.start > 1 and text[h.start] in '"״':
+            h.start += 1
+    return [h for h in hits if h.end > h.start]

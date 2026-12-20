@@ -73,7 +73,7 @@ def _near(text: str, start: int, end: int, words: re.Pattern, window: int = 40) 
                 or words.search(text[end:end + 15]))
 
 
-ID_CONTEXT = re.compile(r'ת["״]ז|ת\.ז|תעודת\s+זהות|מספר\s+זהות|\bID\b|\bI\.D\b|identity', re.I)
+ID_CONTEXT = re.compile(r'ת(?:""?|״)ז|ת\.ז|תעודת\s+זהות|מספר\s+זהות|\bID\b|\bI\.D\b|identity', re.I)
 CARD_CONTEXT = re.compile(r'כרטיס|אשראי|ויזה|מאסטרקארד|ישראכרט|אמריקן|דיינרס|credit|card|visa|'
                           r'mastercard|amex', re.I)
 IBAN_CONTEXT = re.compile(r'IBAN|חשבון|account', re.I)

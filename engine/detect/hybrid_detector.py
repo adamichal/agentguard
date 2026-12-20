@@ -22,11 +22,11 @@ and the policy filter (category enabled, action != ignore, confidence >= min_con
 
 Overlap rules (CONTRACT: findings may overlap; the planner picks the ops):
   * PROMPT_INJECTION / HIDDEN_CONTENT overlap anything (the same hidden sentence is both).
-  * same category, overlapping            -> keep the longer span (max confidence).
+  * same category, overlapping            -> one finding over the union of the two spans.
   * inside a structured value (email...)  -> the inner entity is dropped.
-  * one entity fully inside another of a different category -> both kept
-    (e.g. PROJECT "מגדלי הים" inside ORG_TERM "פרויקט מגדלי הים").
-  * partial overlap, different category  -> the higher-priority layer wins.
+  * different categories, nested or partially overlapping -> both kept (e.g. PROJECT "מגדלי הים"
+    inside ORG_TERM "פרויקט מגדלי הים"); the planner covers their union with one op, so no
+    part of either finding is left in the text.
 
 Command line (from the repo root):
     python -m engine.detect.hybrid_detector fixtures/lease_agreement.docx
@@ -37,9 +37,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import re
 import sys
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -49,6 +51,7 @@ from agentguard_contracts import (Action, Category, CategoryRule, FileType, Find
 from engine.detect import dicta_ner, entities, injection, patterns
 from engine.detect.patterns import RawHit
 
+log = logging.getLogger(__name__)
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_POLICY_PATH = REPO_ROOT / "contracts" / "examples" / "policy_default.json"
 
@@ -128,6 +131,18 @@ def default_policy() -> Policy:
 
 
 # ====================================================================== detector
+@dataclass
+class DetectResult:
+    """detect_with_info() result. ner_skipped=True means a model is configured but this item was
+    longer than ner_max_chars, so names / companies outside the rules' lists may be missed:
+    the agent should tell the user (e.g. "quick scan: rules only")."""
+    findings: list[Finding]
+    ner_used: bool
+    ner_skipped: bool
+    characters: int
+    ner_max_chars: int
+
+
 class HybridDetector:
     """Detector protocol: detect(segments, policy) -> list[Finding]."""
 
@@ -146,7 +161,6 @@ class HybridDetector:
         # it runs only on items up to ner_max_chars (default 8,000 ~ 10 s); longer items: rules only.
         self.ner_max_chars = ner_max_chars if ner_max_chars is not None else \
             int(os.environ.get("AGENTGUARD_NER_MAX_CHARS", "8000"))
-        self.last_ner_skipped = False      # True when the last detect() skipped NER for length
         # ner_layer: an explicit DictaNer instance (evaluation compares several models)
         if ner_layer is not None:
             self.ner = ner_layer if ner_layer.available else None
@@ -155,11 +169,18 @@ class HybridDetector:
 
     # ------------------------------------------------------------------ main entry
     def detect(self, segments: list[Segment], policy: Policy) -> list[Finding]:
+        """The contract entry point: findings only. Use detect_with_info() to also learn whether
+        the NER layer ran (the result object is per call, so parallel scans don't mix it up)."""
+        return self.detect_with_info(segments, policy).findings
+
+    def detect_with_info(self, segments: list[Segment], policy: Policy) -> "DetectResult":
         per_seg: dict[str, list[RawHit]] = {}
         headers = _column_headers(segments)
         total = sum(len(s.text) for s in segments)
         use_ner = self.ner is not None and (self.ner_max_chars <= 0 or total <= self.ner_max_chars)
-        self.last_ner_skipped = self.ner is not None and not use_ner
+        ner_skipped = self.ner is not None and not use_ner
+        if ner_skipped:
+            log.warning("NER skipped: item has %d characters (limit %d); rules only", total, self.ner_max_chars)
         ner_hits = self.ner.find_many([s.text for s in segments]) if use_ner else None
         for i, seg in enumerate(segments):
             per_seg[seg.segment_id] = self._raw_hits(seg, policy, headers.get(seg.segment_id, ""))
@@ -176,7 +197,8 @@ class HybridDetector:
                 if not _allowed(h, policy):
                     continue
                 findings.append(_to_finding(seg, h, len(findings)))
-        return findings
+        return DetectResult(findings=findings, ner_used=use_ner, ner_skipped=ner_skipped,
+                            characters=total, ner_max_chars=self.ner_max_chars)
 
     # ------------------------------------------------------------------ layers
     def _raw_hits(self, seg: Segment, policy: Policy, header: str = "") -> list[RawHit]:
@@ -185,6 +207,8 @@ class HybridDetector:
         if not text.strip():
             return hits
         if seg.segment_id.endswith(":name"):
+            # FILE NAMES. Convention of May's engine (agent/pipeline), not of the contract: the agent
+            # sends the attachment's file name as an extra segment with segment_id "<file_id>:name".
             # file names: "claim_ID_001.docx", "ישראל_ישראלי_חוזה.pdf" -> separators read as spaces
             # (same length, so offsets stay valid)
             text = re.sub(r"[_\-.]", " ", text)
@@ -293,10 +317,8 @@ def _resolve(hits: list[RawHit]) -> list[RawHit]:
             if h.end <= k.start or h.start >= k.end:
                 continue                                         # no overlap
             if h.category == k.category:
-                if h.end - h.start > k.end - k.start:            # same category: longer span wins
-                    kept.remove(k)
-                    h.confidence = max(h.confidence, k.confidence)
-                    continue
+                # same category: one finding over the union (a partial overlap must not leave a tail)
+                k.start, k.end = min(k.start, h.start), max(k.end, h.end)
                 k.confidence = max(h.confidence, k.confidence)
                 drop = True
                 break
@@ -305,12 +327,12 @@ def _resolve(hits: list[RawHit]) -> list[RawHit]:
             if inner_h and k.category == Category.ORG and h.category == Category.LOCATION:
                 drop = True                                      # "ירושלים" inside "עיריית ירושלים"
                 break
-            if inner_h and k.category not in STRUCTURED:
-                continue                                         # nested entity: keep both
-            if inner_k and h.category not in STRUCTURED and k.category not in STRUCTURED:
-                continue
-            drop = True                                          # k ranks higher (sorted)
-            break
+            if inner_h and k.category in STRUCTURED:
+                drop = True                                      # a name inside an email address
+                break
+            # nested or partial overlap of different categories: keep both, the planner
+            # turns overlapping findings into one op over their union (nothing left uncovered)
+            continue
         if not drop:
             kept.append(h)
     return kept + overlay

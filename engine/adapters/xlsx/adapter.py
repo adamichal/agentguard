@@ -44,7 +44,11 @@ from engine.adapters.doccommon import ops as doc_ops
 
 _CFB_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"   # OLE container: encrypted xlsx or old .xls
 _CURRENCY_FMT = re.compile(r"₪|\$|€|£|\[\$(?:₪|ILS|NIS|USD|EUR)|ש\"ח|ש״ח")
-_META_FIELDS = ["creator", "lastModifiedBy", "title", "subject", "keywords", "description", "category"]
+_META_FIELDS = ["creator", "lastModifiedBy", "title", "subject", "keywords", "description", "category",
+                "contentStatus", "identifier", "language", "version"]
+_HF_PARTS = [("oddHeader", "header"), ("evenHeader", "header"), ("firstHeader", "header"),
+             ("oddFooter", "footer"), ("evenFooter", "footer"), ("firstFooter", "footer")]
+_DV_FIELDS = ["formula1", "prompt", "promptTitle", "error", "errorTitle"]
 
 
 @dataclass
@@ -104,6 +108,7 @@ def walk(wb) -> _Walk:
         hidden_cols = {c for c, d in ws.column_dimensions.items() if d.hidden}
         for row in ws.iter_rows():
             for cell in row:
+                _hyperlink_slots(w, ws, cell)
                 v = cell.value
                 if v is None:
                     continue
@@ -133,9 +138,19 @@ def walk(wb) -> _Walk:
                     w.slots.append(Slot(cell.comment.text, Location(file_type=FileType.XLSX, sheet=ws.title,
                                                                     cell=cell.coordinate, part="comment"),
                                         True, "comment", set_c, clear_c))
+        _validation_slots(w, ws, sh_reason)
+        _header_footer_slots(w, ws, sh_reason)
+        _defined_name_slots(w, wb, ws.title, getattr(ws, "defined_names", None), sh_reason)
         if getattr(ws, "_images", None) or getattr(ws, "_charts", None):
+            # images are not read (no OCR); chart titles are cleared on apply, chart data comes from cells
             w.uncovered.append(UncoveredPart(location=Location(file_type=FileType.XLSX, sheet=ws.title),
                                              reason="embedded_object"))
+        if getattr(ws, "_pivots", None):
+            # a pivot cache keeps a full copy of the source data: not read, removed on apply
+            w.uncovered.append(UncoveredPart(location=Location(file_type=FileType.XLSX, sheet=ws.title),
+                                             reason="unsupported_part"))
+    _defined_name_slots(w, wb, None, wb.defined_names, None)
+    _custom_property_slots(w, wb)
     props = wb.properties
     for field in _META_FIELDS:
         val = getattr(props, field, None)
@@ -150,6 +165,181 @@ def walk(wb) -> _Walk:
             w.slots.append(Slot(val, Location(file_type=FileType.XLSX, part="metadata"), True, "metadata",
                                 set_p, clear_p))
     return w
+
+
+def _slot(w: _Walk, text, location: Location, hidden: bool, reason, set_text, clear) -> None:
+    if isinstance(text, str) and text.strip():
+        w.slots.append(Slot(text, location, hidden, reason, set_text, clear))
+
+
+def _hyperlink_slots(w: _Walk, ws, cell) -> None:
+    """Link target (mailto:, https://...) and tooltip. Not hidden (the user sees them on hover),
+    so only detected values are edited; the link itself is kept."""
+    link = cell.hyperlink
+    if link is None:
+        return
+    loc = Location(file_type=FileType.XLSX, sheet=ws.title, cell=cell.coordinate, part="metadata")
+    for field in ("target", "tooltip", "display"):
+        def set_(new, link=link, field=field):
+            setattr(link, field, new or None)
+
+        def clear(cell=cell):
+            cell.hyperlink = None
+        _slot(w, getattr(link, field, None), loc, False, None, set_, clear)
+
+
+def _validation_slots(w: _Walk, ws, sh_reason) -> None:
+    """Data validation: the dropdown list ("a,b,c") and the input / error messages."""
+    dvs = getattr(getattr(ws, "data_validations", None), "dataValidation", None) or []
+    for dv in dvs:
+        for field in _DV_FIELDS:
+            val = getattr(dv, field, None)
+            if field == "formula1" and not (isinstance(val, str) and val.startswith('"')):
+                continue                                  # a range reference, not a literal list
+            loc = Location(file_type=FileType.XLSX, sheet=ws.title, part="metadata",
+                           cell=str(dv.sqref).split()[0] if dv.sqref else None)
+
+            def set_(new, dv=dv, field=field):
+                setattr(dv, field, new or None)
+
+            def clear(dv=dv, field=field):
+                setattr(dv, field, None)
+            _slot(w, val, loc, sh_reason is not None, sh_reason, set_, clear)
+
+
+def _header_footer_slots(w: _Walk, ws, sh_reason) -> None:
+    """Print headers and footers (left / center / right of odd, even and first pages)."""
+    for attr, part in _HF_PARTS:
+        hf = getattr(ws, attr, None)
+        if hf is None:
+            continue
+        for side in ("left", "center", "right"):
+            item = getattr(hf, side, None)
+            if item is None:
+                continue
+
+            def set_(new, item=item):
+                item.text = new or None
+
+            def clear(item=item):
+                item.text = None
+            _slot(w, item.text, Location(file_type=FileType.XLSX, sheet=ws.title, part=part),
+                  sh_reason is not None, sh_reason, set_, clear)
+
+
+def _defined_name_slots(w: _Walk, wb, sheet: str | None, names, sh_reason) -> None:
+    """Defined names (Name Manager): the name, and its value when it holds a literal ("...").
+    A plain range reference is skipped: it follows the sheet name."""
+    if not names:
+        return
+    for name, dn in list(names.items()):
+        loc = Location(file_type=FileType.XLSX, sheet=sheet, part="metadata")
+
+        def rename(new, names=names, name=name):
+            _rename_defined_name(wb, names, name, new)
+
+        def drop(names=names, name=name):
+            names.pop(name, None)
+        if not name.startswith("_xlnm"):                  # built-in names (print area...) stay
+            _slot(w, name, loc, sh_reason is not None, sh_reason, rename, drop)
+        val = dn.attr_text
+        if isinstance(val, str) and '"' in val:
+            def set_v(new, dn=dn):
+                dn.attr_text = new
+            _slot(w, val, loc, sh_reason is not None, sh_reason, set_v, drop)
+
+
+def _rename_defined_name(wb, names, old: str, new: str) -> None:
+    new = re.sub(r"\W", "_", new) or "Name"
+    if not re.match(r"[A-Za-z_\u0590-\u05FF]", new):
+        new = "_" + new
+    if new == old or old not in names:
+        return
+    dn = names.pop(old)
+    dn.name = new
+    names[new] = dn
+    pat = re.compile(rf"(?<![\w.]){re.escape(old)}(?![\w(])")
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and cell.value.startswith("="):
+                    cell.value = pat.sub(new, cell.value)
+
+
+def _custom_property_slots(w: _Walk, wb) -> None:
+    """File > Info > Properties > Custom (docProps/custom.xml): hidden metadata."""
+    props = getattr(wb, "custom_doc_props", None)
+    if props is None:
+        return
+    for prop in list(getattr(props, "props", [])):
+        val = getattr(prop, "value", None)
+        if not isinstance(val, str):
+            continue
+
+        def set_(new, prop=prop):
+            prop.value = new
+
+        def clear(prop=prop, props=props):
+            if prop in props.props:
+                props.props.remove(prop)
+        _slot(w, val, Location(file_type=FileType.XLSX, part="metadata"), True, "metadata", set_, clear)
+
+
+def _sanitize_unread_parts(wb) -> None:
+    """Parts the walk does not read but that can hold copies of the data: removed or cleared."""
+    for ws in wb.worksheets:
+        if getattr(ws, "_pivots", None):
+            ws._pivots = []                               # pivot caches keep the original source rows
+        for chart in getattr(ws, "_charts", []) or []:
+            chart.title = None
+            for axis in ("x_axis", "y_axis", "z_axis"):
+                ax = getattr(chart, axis, None)
+                if ax is not None:
+                    ax.title = None
+            for series in getattr(chart, "series", []) or []:
+                tx = getattr(series, "tx", None)
+                if tx is not None and getattr(tx, "v", None):
+                    series.tx = None                      # literal series names (cell refs are kept)
+        for table in getattr(ws, "tables", {}).values():
+            _sync_table_columns(ws, table)
+
+
+def _sync_table_columns(ws, table) -> None:
+    """A table keeps its own copy of the header texts: make it match the (edited) header row."""
+    from openpyxl.utils.cell import range_boundaries  # noqa: PLC0415
+    try:
+        min_col, min_row, max_col, _ = range_boundaries(table.ref)
+    except Exception:
+        return
+    used: set[str] = set()
+    for i, col in enumerate(table.tableColumns or []):
+        value = ws.cell(row=min_row, column=min_col + i).value
+        name = str(value) if value not in (None, "") else f"Column{i + 1}"
+        while name in used:
+            name += "_"
+        used.add(name)
+        col.name = name
+
+
+def raw_residues(path: Path, removed: dict[str, str], min_len: int = 3):
+    """Format-independent residue check: every XML part of the saved file, decoded
+    (&#1497; -> י), searched for every removed value. Catches places the walk does not read."""
+    import html  # noqa: PLC0415
+    from agentguard_contracts import Residue  # noqa: PLC0415
+    needles = {k: doc_ops._norm(v) for k, v in removed.items() if len(doc_ops._norm(v)) >= min_len}
+    found: list[Residue] = []
+    with zipfile.ZipFile(path) as z:
+        texts = []
+        for name in z.namelist():
+            if name.endswith((".xml", ".rels", ".vml")):
+                texts.append((name, doc_ops._norm(html.unescape(z.read(name).decode("utf-8", "replace")))))
+    for key, needle in needles.items():
+        for name, text in texts:
+            if needle in text or html.escape(needle, quote=False) in text:
+                found.append(Residue(op_id=key, found_in=Location(file_type=FileType.XLSX, part="metadata",
+                                                                  sheet=name)))
+                break
+    return found
 
 
 def _quote(name: str) -> str:
@@ -213,7 +403,7 @@ def open_xlsx(path: Path):
     try:
         head = path.read_bytes()[:8]
     except OSError as e:
-        raise XlsxOpenError(ErrorInfo(code="bad_request", message=f"cannot read file: {e}")) from e
+        raise XlsxOpenError(ErrorInfo(code="bad_request", message=f"cannot read file: {type(e).__name__}")) from e
     if head.startswith(_CFB_MAGIC):
         if "EncryptedPackage".encode("utf-16-le") in path.read_bytes():
             raise XlsxOpenError(ErrorInfo(code="encrypted_file", message="password-protected Excel file"))
@@ -221,9 +411,9 @@ def open_xlsx(path: Path):
     try:
         return openpyxl.load_workbook(str(path), data_only=False, keep_vba=False, keep_links=False)
     except (zipfile.BadZipFile, KeyError, ValueError, OSError) as e:
-        raise XlsxOpenError(ErrorInfo(code="corrupt_file", message=f"not a valid .xlsx: {e}")) from e
+        raise XlsxOpenError(ErrorInfo(code="corrupt_file", message=f"not a valid .xlsx: {type(e).__name__}")) from e
     except Exception as e:
-        raise XlsxOpenError(ErrorInfo(code="corrupt_file", message=f"cannot parse .xlsx: {e}")) from e
+        raise XlsxOpenError(ErrorInfo(code="corrupt_file", message=f"cannot parse .xlsx: {type(e).__name__}")) from e
 
 
 def _numbered(w: _Walk, file_id: str):
@@ -305,6 +495,7 @@ class XlsxAdapter:
                 for cell in row:
                     cell.value = None
                     cell.comment = None
+        _sanitize_unread_parts(wb)
         out_path = Path(out_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = out_path.with_suffix(".tmp.xlsx")
@@ -313,12 +504,13 @@ class XlsxAdapter:
             shutil.move(str(tmp), str(out_path))
         except Exception as e:
             return ApplyResult(file_id=fid, applied_op_ids=[], residue_check_passed=False,
-                               error=ErrorInfo(code="internal", message=f"cannot save: {e}"))
+                               error=ErrorInfo(code="internal", message=f"cannot save: {type(e).__name__}"))
 
         clean = self.extract(out_path, fid)
         removed = doc_ops.removed_values(extract, plan, check.ok_ops)
-        # a stripped hidden sheet's NAME is only a residue if it is still a sheet name
         residues = doc_ops.find_residues(clean.segments, removed)
+        seen = {r.op_id for r in residues}
+        residues += [r for r in raw_residues(out_path, removed) if r.op_id not in seen]
         return ApplyResult(file_id=fid, output_path=str(out_path), applied_op_ids=[o.op_id for o in check.ok_ops],
                            failed_op_ids=sorted(check.failed), hidden_removed=hidden_removed,
                            residue_check_passed=not residues and clean.error is None, residues=residues)

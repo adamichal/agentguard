@@ -182,3 +182,117 @@ def test_file_changed_since_extract(tmp_path):
     ex.segments[1].text = "something else"
     res = XlsxAdapter().apply(src, ex, EditPlan(file_id="f1", ops=[]), tmp_path / "o.xlsx")
     assert res.error is not None and not res.residue_check_passed
+
+
+# ---------------------------------------------------------------------------- review 20.12 (May, note 1 + 4 + 5)
+SECRETS = ["ישראל ישראלי", "דנה לוי", "עמרי שטרן", "omri@ofek-demo.co.il", "123456782"]
+
+
+def _leaky_workbook(path: Path) -> None:
+    """Every place in an .xlsx that keeps text outside the cells."""
+    from openpyxl.chart import BarChart, Reference
+    from openpyxl.packaging.custom import StringProperty
+    from openpyxl.workbook.defined_name import DefinedName
+    from openpyxl.worksheet.datavalidation import DataValidation
+    from openpyxl.worksheet.table import Table
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "לקוחות"
+    ws.append(["שם", "סכום"])
+    ws.append(["ישראל ישראלי", 100])
+    ws.append(["דנה לוי", 200])
+    ws["D1"] = "צור קשר"
+    ws["D1"].hyperlink = "mailto:omri@ofek-demo.co.il"
+    dv = DataValidation(type="list", formula1='"ישראל ישראלי,דנה לוי"', prompt="בחרי לקוח: עמרי שטרן")
+    ws.add_data_validation(dv)
+    dv.add("F2")
+    wb.defined_names["ClientName"] = DefinedName("ClientName", attr_text='"ישראל ישראלי, ת""ז 123456782"')
+    wb.defined_names["Amounts"] = DefinedName("Amounts", attr_text="'לקוחות'!$B$2:$B$3")
+    ws["H1"] = "=SUM(Amounts)"
+    wb.custom_doc_props.append(StringProperty(name="Client", value="ישראל ישראלי 123456782"))
+    ws.oddHeader.center.text = "דוח עבור ישראל ישראלי"
+    ws.oddFooter.right.text = "הוכן ע\"י דנה לוי"
+    ws.add_table(Table(displayName="Clients", ref="A1:B3"))
+    chart = BarChart()
+    chart.title = "מכירות ישראל ישראלי"
+    chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=3), titles_from_data=True)
+    ws.add_chart(chart, "J2")
+    wb.save(path)
+
+
+def _raw_text(path: Path) -> str:
+    import html
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        return "\n".join(html.unescape(z.read(n).decode("utf-8", "replace")) for n in z.namelist()
+                         if n.endswith((".xml", ".rels", ".vml")))
+
+
+def test_no_data_left_outside_the_cells(tmp_path):
+    from engine.plan.pseudonym_planner import protect_file
+    src = tmp_path / "leaky.xlsx"
+    _leaky_workbook(src)
+    raw_before = _raw_text(src)
+    assert all(s in raw_before for s in SECRETS)                     # the test file really has them
+    r = protect_file(src, tmp_path / "clean.xlsx")
+    res = r["result"]
+    assert res.error is None and res.residue_check_passed, res.residues
+    raw = _raw_text(tmp_path / "clean.xlsx")
+    left = [s for s in SECRETS if s in raw]
+    assert not left, left
+    wb = openpyxl.load_workbook(tmp_path / "clean.xlsx")
+    ws = wb.active
+    assert ws["H1"].value == "=SUM(Amounts)" and "Amounts" in wb.defined_names   # formulas still work
+    assert [c.name for c in ws.tables["Clients"].tableColumns] == [ws["A1"].value, ws["B1"].value]
+    formula1 = ws.data_validations.dataValidation[0].formula1
+    assert formula1.startswith('"') and formula1.endswith('"')       # dropdown list still well formed
+    assert ws["D1"].hyperlink.target == "mailto:EMAIL_001"           # link kept, address pseudonymized
+
+
+def test_extract_reads_every_part(tmp_path):
+    src = tmp_path / "leaky.xlsx"
+    _leaky_workbook(src)
+    ex = XlsxAdapter().extract(src, "f1")
+    parts = {(s.location.part, s.text) for s in ex.segments}
+    assert ("metadata", "mailto:omri@ofek-demo.co.il") in parts      # hyperlink
+    assert ("metadata", '"ישראל ישראלי,דנה לוי"') in parts           # data validation list
+    assert ("metadata", "בחרי לקוח: עמרי שטרן") in parts             # data validation prompt
+    assert ("header", "דוח עבור ישראל ישראלי") in parts
+    assert ("footer", "הוכן ע\"י דנה לוי") in parts
+    assert ("metadata", "ClientName") in parts                       # defined name
+    assert any(s.hidden and s.text == "ישראל ישראלי 123456782" for s in ex.segments)  # custom property
+    assert ex.coverage.status == "partial"                           # chart: not read
+
+
+def test_raw_residue_check_catches_unknown_places(tmp_path):
+    """A value left in a part the walk does not know must fail the check, not pass it."""
+    import zipfile
+    from engine.adapters.xlsx.adapter import raw_residues
+    p = tmp_path / "x.xlsx"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("xl/pivotCache/pivotCacheRecords1.xml", "<r><s v=\"&#1497;&#1513;&#1512;&#1488;&#1500; "
+                                                           "&#1497;&#1513;&#1512;&#1488;&#1500;&#1497;\"/></r>")
+    found = raw_residues(p, {"op-1": "ישראל ישראלי", "op-2": "not there"})
+    assert [r.op_id for r in found] == ["op-1"]
+
+
+def test_pivot_caches_and_chart_titles_are_removed():
+    from types import SimpleNamespace
+    from engine.adapters.xlsx.adapter import _sanitize_unread_parts
+    chart = SimpleNamespace(title="מכירות ישראל ישראלי", x_axis=SimpleNamespace(title="לקוח"),
+                            y_axis=SimpleNamespace(title="₪"), series=[SimpleNamespace(tx=SimpleNamespace(v="דנה"))])
+    ws = SimpleNamespace(_pivots=["cache with every source row"], _charts=[chart], tables={})
+    _sanitize_unread_parts(SimpleNamespace(worksheets=[ws]))
+    assert ws._pivots == [] and chart.title is None and chart.x_axis.title is None
+    assert chart.series[0].tx is None
+
+
+def test_error_messages_carry_no_content(tmp_path):
+    folder = tmp_path / "Users" / "israel.israeli" / "secret_project"
+    folder.mkdir(parents=True)
+    bad = folder / "ישראל ישראלי.xlsx"
+    bad.write_bytes(b"PK\x03\x04 broken zip")
+    err = XlsxAdapter().extract(bad, "f1").error
+    assert err is not None and err.code == "corrupt_file"
+    for secret in ("israel", "secret_project", "ישראל", str(tmp_path)):
+        assert secret not in err.message

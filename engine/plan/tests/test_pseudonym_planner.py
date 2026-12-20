@@ -179,3 +179,47 @@ def test_protect_file_leaves_no_residue(name, tmp_path):
 def test_protect_pdf(tmp_path):
     r = protect_file(FIXTURES / "claim_letter.pdf", tmp_path / "claim_letter.pdf")
     assert r["result"].residue_check_passed, r["result"].residues
+
+
+# ---------------------------------------------------------------------------- review 20.12 (note 2, note 6)
+def _f(fid, start, end, cat, text):
+    from agentguard_contracts import Finding, Severity
+    return Finding(finding_id=fid, segment_id="text:0", start=start, end=end, text=text[start:end],
+                   category=cat, confidence=0.9, severity=Severity.HIGH, detector="rules", explanation_he="x")
+
+
+def test_partial_overlap_leaves_no_tail():
+    """Two findings that overlap partially become one op over their union: nothing stays."""
+    text = "פגישה עם ישראל ישראלי בע\"מ מחר"
+    a = _f("a", text.index("ישראל"), text.index(" בע"), Category.PERSON, text)        # ישראל ישראלי
+    b = _f("b", text.index("ישראלי"), text.index(" מחר"), Category.ORG, text)         # ישראלי בע"מ
+    segs = text_segments(text)
+    plan = PseudonymPlanner().plan("text", segs, [a, b], default_policy(), InMemoryVault(), "j")
+    assert len(plan.ops) == 1
+    op = plan.ops[0]
+    assert (op.start, op.end) == (a.start, b.end) and set(op.finding_ids) == {"a", "b"}
+    out = PseudonymPlanner().apply_text(text, plan).output_text
+    assert "ישראל" not in out and "בע\"מ" not in out and out.startswith("פגישה עם ") and out.endswith(" מחר")
+
+
+def test_overlap_takes_the_strongest_action():
+    text = "כרטיס 4580 4580 4580 4580 של דנה לוי"
+    card = _f("c", text.index("4580"), text.index(" של"), Category.CREDIT_CARD, text)
+    wide = _f("p", text.index("4580 4580 4580 4580 של") + 15, len(text), Category.PERSON, text)
+    plan = PseudonymPlanner().plan("text", text_segments(text), [card, wide], default_policy(), InMemoryVault(), "j")
+    assert len(plan.ops) == 1 and plan.ops[0].action == Action.REDACT    # redact > pseudonymize
+
+
+def test_detector_keeps_partially_overlapping_findings():
+    from engine.detect.hybrid_detector import _resolve
+    from engine.detect.patterns import RawHit
+    hits = _resolve([RawHit(0, 10, Category.PERSON, 0.8, "rules"), RawHit(5, 15, Category.ORG, 0.9, "rules"),
+                     RawHit(12, 20, Category.ORG, 0.7, "rules")])
+    spans = sorted((h.start, h.end, h.category.value) for h in hits)
+    assert spans == [(0, 10, "PERSON"), (5, 20, "ORG")]       # different categories kept; same category merged
+
+
+def test_import_star():
+    ns = {}
+    exec("from engine.plan.pseudonym_planner import *", ns)
+    assert "PseudonymPlanner" in ns

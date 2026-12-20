@@ -22,9 +22,11 @@ Rules (agreed with May and Michal, see README.md):
     Every finding inside a hidden segment (including PROMPT_INJECTION) gets no op either when
     strip_hidden is on: the whole segment goes.
   * a pseudonymize on a category the vault has no token for (AMOUNT, DATE) falls back to generalize.
-  * ops never overlap (doccommon.ops rejects overlaps): the outer finding wins and the inner
-    findings' ids are added to its op (ORG_TERM "פרויקט מגדלי הים" covers PROJECT "מגדלי הים");
-    a visible prompt injection (strip) wins over everything inside it.
+  * ops never overlap (doccommon.ops rejects overlaps): findings whose spans overlap, nested or
+    partially, become ONE op over the union of their spans, with the strongest action of the group
+    and every finding id in it (ORG_TERM "פרויקט מגדלי הים" covers PROJECT "מגדלי הים"; a visible
+    prompt injection (strip) covers what is inside it). No finding is dropped, so no tail of a
+    partially overlapping finding is left in the text.
 """
 from __future__ import annotations
 
@@ -141,13 +143,15 @@ class PseudonymPlanner:
             per_seg.setdefault(f.segment_id, []).append((f, a))
 
         for seg_id in [s.segment_id for s in segments if s.segment_id in per_seg]:
-            chosen = self._choose(per_seg[seg_id])
-            for (f, action), covered in chosen:
-                replacement, reversible, action = self._replacement(f, action, policy, vault, scope_id)
+            text = by_id[seg_id].text
+            for start, end, (rep, action), members in self._clusters(per_seg[seg_id]):
+                value = text[start:end]
+                replacement, reversible, action = self._replacement(value, rep.category, action, policy,
+                                                                    vault, scope_id)
+                ids = [rep.finding_id] + [m.finding_id for m in members if m.finding_id != rep.finding_id]
                 ops.append(EditOp(
-                    op_id=f"op-{len(ops) + 1}", finding_ids=[f.finding_id] + [c.finding_id for c in covered],
-                    segment_id=seg_id, start=f.start, end=f.end, action=action,
-                    replacement=replacement, reversible=reversible, enabled=True))
+                    op_id=f"op-{len(ops) + 1}", finding_ids=ids, segment_id=seg_id, start=start, end=end,
+                    action=action, replacement=replacement, reversible=reversible, enabled=True))
         return EditPlan(file_id=file_id, ops=ops, strip_hidden=strip_hidden)
 
     # ------------------------------------------------------------------ helpers
@@ -164,35 +168,41 @@ class PseudonymPlanner:
         return action
 
     @staticmethod
-    def _choose(items: list[tuple[Finding, Action]]):
-        """Non-overlapping selection. Strip first, then the longer span; inner findings are
-        attached to the op that covers them; a partial overlap loses to the op already chosen."""
-        order = sorted(items, key=lambda fa: (-ACTION_RANK[fa[1]] if fa[1] == Action.STRIP else 0,
-                                               -(fa[0].end - fa[0].start), fa[0].start))
-        chosen: list[tuple[tuple[Finding, Action], list[Finding]]] = []
+    def _clusters(items: list[tuple[Finding, Action]]):
+        """Group findings whose spans overlap (directly or through a chain) and give each group ONE
+        op over the union of its spans, so nothing of a partially overlapping finding stays in the
+        text. The op takes the strongest action in the group (strip > redact > pseudonymize >
+        generalize); the representative finding is the longest one with that action, and its
+        category decides the token / range. A group with one outer finding gives that finding's span.
+        Yields (start, end, (representative, action), members)."""
+        order = sorted(items, key=lambda fa: (fa[0].start, -fa[0].end))
+        groups: list[list[tuple[Finding, Action]]] = []
+        end = -1
         for f, a in order:
-            placed = False
-            for (cf, ca), covered in chosen:
-                if f.end <= cf.start or f.start >= cf.end:
-                    continue
-                if cf.start <= f.start and f.end <= cf.end:
-                    covered.append(f)                      # nested: handled by the outer op
-                placed = True                              # partial overlap: dropped
-                break
-            if not placed:
-                chosen.append(((f, a), []))
-        return sorted(chosen, key=lambda c: c[0][0].start)
+            if groups and f.start < end:
+                groups[-1].append((f, a))
+                end = max(end, f.end)
+            else:
+                groups.append([(f, a)])
+                end = f.end
+        out = []
+        for g in groups:
+            start, stop = min(f.start for f, _ in g), max(f.end for f, _ in g)
+            action = max((a for _, a in g), key=lambda a: ACTION_RANK[a])
+            rep = max((f for f, a in g if a == action), key=lambda f: (f.end - f.start, -f.start))
+            out.append((start, stop, (rep, action), [f for f, _ in g]))
+        return out
 
     @staticmethod
-    def _replacement(f: Finding, action: Action, policy: Policy, vault, scope_id: str):
+    def _replacement(value: str, category: Category, action: Action, policy: Policy, vault, scope_id: str):
         if action == Action.PSEUDONYMIZE:
-            return vault.pseudonym(f.text, f.category, scope_id), True, action
+            return vault.pseudonym(value, category, scope_id), True, action
         if action == Action.GENERALIZE:
-            if f.category == Category.AMOUNT:
-                return amount_bucket(f.text, policy), False, action
-            if f.category == Category.DATE:
-                return generalize_date(f.text), False, action
-            return f"[{f.category.value}]", False, action
+            if category == Category.AMOUNT:
+                return amount_bucket(value, policy), False, action
+            if category == Category.DATE:
+                return generalize_date(value), False, action
+            return f"[{category.value}]", False, action
         if action == Action.REDACT:
             return REDACTED, False, action
         return "", False, Action.STRIP
@@ -313,5 +323,4 @@ if __name__ == "__main__":
     raise SystemExit(_main())
 
 
-__all__ = ["PseudonymPlanner", "amount_bucket", "generalize_date", "parse_amount", "protect_file", "protect_text",
-           "datetime"]
+__all__ = ["PseudonymPlanner", "amount_bucket", "generalize_date", "parse_amount", "protect_file", "protect_text"]

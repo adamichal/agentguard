@@ -19,8 +19,10 @@ res  = PseudonymPlanner().apply_text(text, plan)                                
 * `HIDDEN_CONTENT` and every finding inside a hidden segment get no op when `strip_hidden` is on
   (`plan.strip_hidden = policy.strip_hidden_content`); the format adapter removes the whole segment.
 * pseudonymize on AMOUNT / DATE (no token prefix in the vault) falls back to generalize.
-* Ops never overlap: the outer finding wins and lists the inner findings' ids
-  (ORG_TERM "פרויקט מגדלי הים" covers PROJECT "מגדלי הים"); a visible injection (strip) covers what is inside it.
+* Ops never overlap, and no finding is dropped: findings whose spans overlap (nested or partially) become
+  ONE op over the union of their spans, with the strongest action in the group (strip > redact >
+  pseudonymize > generalize) and every finding id in it. So a partial overlap never leaves a tail of
+  text behind (ORG_TERM "פרויקט מגדלי הים" covers PROJECT "מגדלי הים"; a visible injection covers what is inside it).
 * `apply_text` uses the shared `engine.adapters.doccommon.ops` (same rules as the file adapters) and runs the
   residue check on the output.
 
