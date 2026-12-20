@@ -97,3 +97,9 @@ Seen but not mine: the restore window is taller than a 1080p laptop screen at 12
 - Silent install of the rebuilt `AgentGuard-Setup.exe` (Agam's branch merged in a temp copy): exit 0; installed relay + agent (throwaway data folder) turned `ת.ז 123456782 והמייל a.b@example.com` into `ID_001` / `EMAIL_001`; silent uninstall exit 0 removed app folder, Chrome/Edge host keys and the Run entry; user data kept.
 - Speed (rules only, DictaBERT/transformers not installed on this PC): ~420-paragraph Hebrew Word file (~20 pages, 3,362 findings): scan 3.2 s, finalize 3.0 s. Full NER speed not measured.
 - Still open: real detector through the live desktop apps; the same with the extension.
+
+### 20.12 live run: Claude Desktop with Agam's real engine (rebuilt packaged agent, test-input mode, throwaway data folder)
+- Typed `שלום, אני דוד כהן, ת.ז 123456782, טלפון ..., מייל ...` + Enter: window listed `PERSON_001` (name found, the mock never did), `ID_001`, `PHONE_001`, `EMAIL_001`; "אשר הכול" -> box/message held `שלום, אני PERSON_001, ת.ז ID_001, טלפון PHONE_001, מייל EMAIL_001`. PASS.
+- Open dialog, 3 files together (`lease_agreement.docx`, `customers.xlsx`, `claim_letter.pdf`): one window, red injection banner quoting the PDF's and the Excel file's hidden instructions (English and Hebrew); approved: all three attached as clean copies. Clean copies re-read: no real value left (ID, phone, emails, card, name), tokens only. PASS.
+- `events.jsonl`: 3 `risk_remediated` file events, no file names or values. PASS.
+- Not run: ChatGPT apps with the real engine, cancel/X paths, real extension. Windows' own dialog rejects several absolute paths typed in the name box (not our code); pick the files in the list instead.
