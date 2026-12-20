@@ -208,17 +208,24 @@ class NmSession:
                 self._progress(req_id, state["stage"], 0, total)
 
         try:
-            self._progress(req_id, "scanning", 0, total)
-            threading.Thread(target=beat, daemon=True).start()
-            outcome = self.service.scan_for_nm(app, text, files, conversation_id, on_stage,
-                                               cancel=self._cancel_events.get(req_id))
+            try:
+                self._progress(req_id, "scanning", 0, total)
+                threading.Thread(target=beat, daemon=True).start()
+                outcome = self.service.scan_for_nm(app, text, files, conversation_id, on_stage,
+                                                   cancel=self._cancel_events.get(req_id))
+            finally:
+                done.set()
+            self._deliver(req_id, outcome)
         finally:
-            done.set()
+            # a request stays in flight until its whole answer (verdict AND file chunks) has been sent
+            with self._lock:
+                self._inflight.discard(req_id)
+                self._cancel_events.pop(req_id, None)
+                self._cancelled.discard(req_id)
+
+    def _deliver(self, req_id, outcome) -> None:
         with self._lock:
-            self._inflight.discard(req_id)
-            self._cancel_events.pop(req_id, None)
             cancelled = req_id in self._cancelled
-            self._cancelled.discard(req_id)
         if cancelled:
             return
         if outcome.decision == "error":
