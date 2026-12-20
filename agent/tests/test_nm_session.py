@@ -356,3 +356,20 @@ def test_cancel_of_a_queued_request_never_opens_a_window(tmp_path, engine):
     r.wait_idle()
     assert len(calls) == 1                                   # the cancelled one never reached a window
     assert [v["req_id"] for v in of_type(r.out, "verdict")] == ["one"]
+
+
+def test_request_stays_in_flight_until_the_last_chunk_is_sent(run, monkeypatch):
+    """Regression: the session used to forget a request right after the scan, before it had sent the verdict and the
+    file chunks. Anything waiting for 'no request in flight' could then read an incomplete answer (the large-file test
+    failed ~1 run in 3). Each send is made slow on purpose here."""
+    orig = NmSession._send
+
+    def slow(self, msg):
+        time.sleep(0.05)
+        orig(self, msg)
+    monkeypatch.setattr(NmSession, "_send", slow)
+    data = bytes(range(256)) * (CHUNK_BYTES * 2 // 256) + b"tail"
+    replies = run(begin("r", [meta("a", "big.pdf", data, mime="application/pdf", file_type="pdf")]),
+                  *chunk_msgs("r", "a", data))
+    assert collect_files(replies)["big.pdf"] == data
+    assert not run.session._inflight and not run.session._cancel_events and not run.session._cancelled
