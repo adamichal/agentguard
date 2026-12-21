@@ -1,7 +1,17 @@
 # agentguard
 
-## Extension-agent boundary
+Sensitive-data protection for employees who use AI chat sites (ChatGPT, Claude, Gemini). A browser extension holds each message and file, a local agent scans and cleans them, and only the clean version is sent.
 
-The browser extension uses `extension/agentcontract.js` for the versioned request/response contract and `extension/mockagent.js` as a local stand-in for the external agent. Attachments are held in memory until Send, then the current prompt and files are sent in one request. The extension only attaches the returned files after a valid release response.
+## Repository layout
 
-The mock masks digits in the prompt and plain-text files. It passes binary Word/PDF documents through unchanged with a `clean_` filename prefix; it demonstrates the round trip, not real document sanitization. A real agent transport can replace the mock behind the same contract.
+| Folder | What it is |
+|---|---|
+| `extension/` | The browser extension. See [extension/README.md](extension/README.md) for how it talks to the agent and how to run it. |
+| `agent/` | The local agent: Native Messaging relay, scan pipeline, tray and approval windows. |
+| `contracts/` | The shared data contracts, including the extension-agent messages (`nm.py`). |
+| `engine/` | Detection, planning, document adapters and the encrypted vault. |
+| `mock_agent/` | A stand-in agent for developing the extension without the real one. |
+| `server/` | Reserved for the management server (empty for now). |
+| `tests/`, `fixtures/`, `mocks/` | End-to-end tests and test data. |
+
+Each part has its own notes next to its code. The extension is documented only in `extension/README.md`.
