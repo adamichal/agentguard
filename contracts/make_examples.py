@@ -44,4 +44,7 @@ for name, obj in {"segment_text": seg, "finding": f, "edit_plan": plan, "scan_re
                       employee_response="approved", message_sent=True, risk_still_present=False,
                       coverage_status="full", agent_version="0.1.0", policy_version=1)}.items():
     (out / f"{name}.json").write_text(obj.model_dump_json(indent=2), encoding="utf-8")
+batch = EventBatch([MetadataEvent.model_validate_json((out / "event_remediated.json").read_text(encoding="utf-8"))])
+(out / "event_batch.json").write_text(batch.model_dump_json(indent=2), encoding="utf-8")
+(out / "event_batch_response.json").write_text(EventBatchResponse(accepted=1, duplicates=0).model_dump_json(indent=2), encoding="utf-8")
 print("examples:", sorted(p.name for p in out.glob("*.json")))

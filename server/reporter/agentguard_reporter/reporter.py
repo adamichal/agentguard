@@ -1,0 +1,249 @@
+"""QueuedReporter: the EventReporter the agent calls (contracts/interfaces.py).
+
+  report(event)  validates, protects, writes to the durable queue, wakes the sender, returns at once.
+  flush()        tries to send what is queued right now, for at most `timeout` seconds; returns how many were sent.
+
+Principles (see README): never lose an event, never hold the employee up, never log content,
+and resending is always safe because the server ignores a repeated event_id.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import random
+import threading
+import time
+from pathlib import Path
+from typing import Callable
+
+from agentguard_contracts import MetadataEvent
+
+from .event_queue import EventQueue, Row
+from .protector import Protector, default_protector
+from .transport import MAX_BATCH, SendResult, Transport
+
+log = logging.getLogger("agentguard.reporter")
+
+_BAD_REQUEST = (400, 413, 422)        # the server will not take this batch as it is: look for the culprit
+_AUTH = (401, 403)                    # the device token is not valid (revoked or expired)
+_HONOR_RETRY_AFTER = (429, 503)
+
+
+class QueuedReporter:
+    def __init__(
+        self,
+        queue_path: Path,
+        transport: Transport,
+        protector: Protector | None = None,
+        *,
+        max_events: int = 20_000,
+        max_age_days: float = 90,
+        batch_size: int = MAX_BATCH,
+        batch_delay: float = 1.0,         # after a report, wait this long so events that come together travel together
+        tick: float = 60.0,               # how often the sender wakes up on its own to drain the backlog
+        base_delay: float = 5.0,          # first wait after a failure; doubles each time
+        max_delay: float = 900.0,         # ...up to 15 minutes
+        max_retry_after: float = 3600.0,  # a server cannot silence the agent for longer than this
+        auth_retry: float = 3600.0,       # while the token is rejected, look again this often
+        rejected_path: Path | None = None,
+        on_auth_failed: Callable[[], None] | None = None,
+        jitter: Callable[[], float] = lambda: random.uniform(0.8, 1.2),
+        clock: Callable[[], float] = time.time,
+    ):
+        self._queue_path = Path(queue_path)
+        self._queue = EventQueue(self._queue_path)
+        self._transport = transport
+        self._protector = protector or default_protector()
+        self._max_events, self._max_age = max_events, max_age_days * 86400
+        self._batch_size = min(batch_size, MAX_BATCH)
+        self._batch_delay, self._tick = batch_delay, tick
+        self._base_delay, self._max_delay = base_delay, max_delay
+        self._max_retry_after, self._auth_retry = max_retry_after, auth_retry
+        self._rejected_path = Path(rejected_path) if rejected_path else self._queue_path.with_suffix(".rejected.jsonl")
+        self._on_auth_failed, self._jitter, self._clock = on_auth_failed, jitter, clock
+
+        self._failures = 0
+        self._retry_at = 0.0
+        self._epoch = 0                    # bumped by resume(), so a failure that was already in flight cannot undo it
+        self._auth_failed = False
+        self._sent_total = self._rejected_total = self._dropped_total = 0
+        self._drain_lock = threading.Lock()
+        self._wake, self._stop = threading.Event(), threading.Event()
+        self._thread: threading.Thread | None = None
+        self._start_lock = threading.Lock()
+
+    # ------------------------------------------------------------------ the EventReporter interface
+    def report(self, event: MetadataEvent) -> None:
+        ev = MetadataEvent.model_validate(event)          # an event outside the contract can never be sent
+        blob = self._protector.protect(json.dumps(ev.model_dump(mode="json")).encode("utf-8"))
+        now = self._clock()
+        self._queue.add(ev.event_id, blob, now)           # durable before we return
+        dropped = self._queue.trim(self._max_events, self._max_age, now)
+        if dropped:
+            self._dropped_total += dropped
+            log.warning("event queue over its limit: dropped %d oldest event(s)", dropped)
+        self._ensure_started()
+        self._wake.set()
+
+    def flush(self, timeout: float = 5.0) -> int:
+        """Send what is queued now (ignoring any backoff), for at most `timeout` seconds. Returns how many were sent."""
+        deadline = self._clock() + timeout
+        if not self._drain_lock.acquire(timeout=max(0.0, timeout)):
+            return 0                                       # the sender is in the middle of a request
+        try:
+            before = self._sent_total
+            self._drain(force=True, deadline=deadline)
+            return self._sent_total - before
+        finally:
+            self._drain_lock.release()
+
+    # ------------------------------------------------------------------ lifecycle and status
+    def start(self) -> None:
+        self._ensure_started()
+
+    def close(self, flush_timeout: float = 0.0) -> None:
+        if flush_timeout > 0:
+            self.flush(flush_timeout)
+        self._stop.set()
+        self._wake.set()
+        if self._thread:
+            self._thread.join(timeout=5)
+        self._queue.close()
+
+    def __enter__(self) -> "QueuedReporter":
+        self.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def resume(self) -> None:
+        """Try again now: after the agent enrolled again, or on the employee's request."""
+        self._epoch += 1
+        self._retry_at = 0.0
+        self._wake.set()
+
+    def status(self) -> dict:
+        """Counts only, safe to show in the tray or write to a log."""
+        return {
+            "queued": self._queue.count(),
+            "sent_total": self._sent_total,
+            "rejected_total": self._rejected_total,
+            "dropped_total": self._dropped_total,
+            "auth_failed": self._auth_failed,
+            "retry_in": max(0.0, self._retry_at - self._clock()),
+        }
+
+    # ------------------------------------------------------------------ the sender
+    def _ensure_started(self) -> None:
+        with self._start_lock:
+            if self._thread is None and not self._stop.is_set():
+                self._thread = threading.Thread(target=self._run, name="agentguard-reporter", daemon=True)
+                self._thread.start()
+
+    def _run(self) -> None:
+        wait = 0.0                                         # drain the backlog from a previous run right away
+        while not self._stop.is_set():
+            woken = self._wake.wait(wait)
+            if self._stop.is_set():
+                break
+            if woken:
+                self._wake.clear()
+                self._stop.wait(self._batch_delay)
+            with self._drain_lock:
+                try:
+                    wait = self._drain(force=False, deadline=None)
+                except Exception:                           # noqa: BLE001 - the sender must never die
+                    log.exception("reporter sender error")
+                    wait = self._tick
+
+    def _drain(self, force: bool, deadline: float | None) -> float:
+        """Send batches until the queue is empty or something stops us. Returns how long to wait before the next try."""
+        if not force and self._clock() < self._retry_at:
+            return self._retry_at - self._clock()
+        while True:
+            if deadline is not None and self._clock() >= deadline:
+                return self._tick
+            rows = self._queue.peek(self._batch_size)
+            if not rows:
+                return self._tick
+            epoch = self._epoch
+            delay = self._process(rows, deadline)
+            if delay is not None:
+                if epoch != self._epoch:                    # resume() was called while this request was failing
+                    continue
+                self._retry_at = self._clock() + delay
+                return delay
+
+    def _process(self, rows: list[Row], deadline: float | None) -> float | None:
+        """Send one batch. None = done, go on; a number = stop and wait that many seconds."""
+        events, rows = self._decode(rows)
+        if not rows:
+            return None
+        timeout = None if deadline is None else max(0.1, deadline - self._clock())
+        res = self._transport.send(events, timeout)
+        seqs = [r[0] for r in rows]
+
+        if 200 <= res.status < 300:
+            self._queue.delete(seqs)
+            self._sent_total += len(rows)
+            self._failures, self._retry_at, self._auth_failed = 0, 0.0, False
+            return None
+
+        if res.status in _AUTH:
+            if not self._auth_failed:
+                self._auth_failed = True
+                log.warning("the server rejected the device token (%d): keeping %d event(s) queued",
+                            res.status, self._queue.count())
+                if self._on_auth_failed:
+                    try:
+                        self._on_auth_failed()
+                    except Exception:                       # noqa: BLE001
+                        log.exception("on_auth_failed raised")
+            return self._auth_retry
+
+        if res.status in _BAD_REQUEST:
+            if len(rows) > 1:                               # the server does not say which one: send them one by one
+                for row in rows:
+                    delay = self._process([row], deadline)
+                    if delay is not None:
+                        return delay
+                return None
+            self._reject(rows[0], f"server answered {res.status}")
+            return None
+
+        self._queue.bump_attempts(seqs)
+        return self._retry_delay(res)
+
+    def _retry_delay(self, res: SendResult) -> float:
+        """Network error, 5xx or any other answer we cannot act on: keep the events and wait."""
+        if res.retry_after is not None and res.status in _HONOR_RETRY_AFTER:
+            delay = min(res.retry_after, self._max_retry_after)
+        else:
+            delay = min(self._max_delay, self._base_delay * 2 ** self._failures) * self._jitter()
+        self._failures += 1
+        log.info("send failed (status %s), %d queued, next try in %.0fs", res.status, self._queue.count(), delay)
+        return delay
+
+    # ------------------------------------------------------------------ helpers
+    def _decode(self, rows: list[Row]) -> tuple[list[dict], list[Row]]:
+        events, good = [], []
+        for row in rows:
+            try:
+                events.append(json.loads(self._protector.unprotect(row[2])))
+                good.append(row)
+            except Exception:                               # noqa: BLE001 - e.g. written by another Windows user
+                self._reject(row, "could not be decrypted")
+        return events, good
+
+    def _reject(self, row: Row, reason: str) -> None:
+        """Take an event out of the queue without losing track of it: id, reason and time only, never content."""
+        seq, event_id, _ = row
+        try:
+            self._rejected_path.parent.mkdir(parents=True, exist_ok=True)
+            with self._rejected_path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"event_id": event_id, "reason": reason, "at": self._clock()}) + "\n")
+        finally:
+            self._queue.delete([seq])
+            self._rejected_total += 1
+            log.warning("event %s set aside: %s", event_id, reason)
