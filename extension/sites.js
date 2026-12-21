@@ -6,15 +6,18 @@
 // resend  - how to send after the text was replaced: "form" (form.requestSubmit) or "button" (click send)
 // fileInput - optional site-specific file picker selector
 // inject  - optional order for handing scanned files back to the site
+// conversation - regex on location.pathname; group 1 is the conversation id (no match = a new chat, no id yet)
 // checked - date the selectors were checked against the real page; null = not checked yet
 
 globalThis.AG_SITES = [
   {
     app: "chatgpt",
     hosts: ["chatgpt.com", "chat.openai.com"],
-    box: "form[data-chatgpt-composer] [contenteditable='true']",
-    send: "form[data-chatgpt-composer] button[type='submit']",
+    // first alternative: signed-in page; second: signed-out / mobile page (a plain <textarea>)
+    box: "form[data-chatgpt-composer] [contenteditable='true'], textarea[data-mobile-composer-prompt]",
+    send: "form[data-chatgpt-composer] button[type='submit'], button[data-composer-submit]",
     resend: "form",
+    conversation: /\/(?:c|uc)\/([\w-]+)/,        // /c/<id>, /uc/<id>, also /g/<gpt>/c/<id>
     checked: "2026-12-13",
   },
   {
@@ -25,6 +28,7 @@ globalThis.AG_SITES = [
     resend: "button",
     fileInput: "input[type='file'][data-testid='file-upload']",
     inject: ["input", "paste", "drop"],
+    conversation: /\/chat\/([\w-]+)/,             // /chat/<id>; a new chat is /new
     checked: "2026-12-14",
   },
   {
@@ -34,6 +38,7 @@ globalThis.AG_SITES = [
     send: "[data-test-id='send-button-container'] button",
     resend: "button",
     inject: ["input", "paste", "drop"],
+    conversation: /\/app\/([\w-]+)/,              // /u/<n>/app/<id>; a new chat is /u/<n>/app (the /u/<n> account part is ignored)
     checked: "2026-12-14",
   },
 ];

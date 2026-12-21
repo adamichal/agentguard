@@ -25,16 +25,28 @@
     && isStr(v.file_id) && isStr(v.name) && isStr(v.mime)
     && FILE_TYPES.includes(v.file_type) && isNat(v.size) && isNat(v.chunks);
 
+  // conversation_id (contract 1.1) and previous_conversation_id are both optional.
+  const isConversation = (m) => isOptStr(m.conversation_id) && isOptStr(m.previous_conversation_id);
+
+  // { conversation_id, previous_conversation_id } -> only the fields that have a value,
+  // so an agent that does not know previous_conversation_id never sees it unless it is needed.
+  const conversationFields = (c) => {
+    const out = {};
+    if (c?.conversation_id) out.conversation_id = c.conversation_id;
+    if (c?.previous_conversation_id) out.previous_conversation_id = c.previous_conversation_id;
+    return out;
+  };
+
   // One checker per message type, for the fields beyond the envelope.
   const BODY = {
     // ---- extension -> agent
     hello: (m) => isStr(m.ext_version) && ["chrome", "edge"].includes(m.browser),
-    scan_text: (m) => APPS.includes(m.app) && isStr(m.text),
+    scan_text: (m) => APPS.includes(m.app) && isStr(m.text) && isConversation(m),
     scan_files_begin: (m) => APPS.includes(m.app) && Array.isArray(m.files)
-      && m.files.every(isFileMeta) && isOptStr(m.text),
+      && m.files.every(isFileMeta) && isOptStr(m.text) && isConversation(m),
     file_chunk: (m) => isStr(m.file_id) && isNat(m.seq) && isStr(m.data_b64),
     cancel: () => true,
-    restore_text: (m) => isStr(m.text),
+    restore_text: (m) => isStr(m.text) && isConversation(m),
     // ---- agent -> extension
     hello_ack: (m) => isStr(m.agent_version) && isNat(m.policy_version)
       && isRecord(m.sites) && Object.values(m.sites).every((h) => Array.isArray(h) && h.every(isStr)),
@@ -76,13 +88,14 @@
     makeError,
     hello: (reqId, extVersion, browser) =>
       ({ ...envelope("hello", reqId), ext_version: extVersion, browser }),
-    scanText: (reqId, app, text) =>
-      ({ ...envelope("scan_text", reqId), app, text }),
-    scanFilesBegin: (reqId, app, files, text = null) =>
-      ({ ...envelope("scan_files_begin", reqId), app, files, text }),
+    scanText: (reqId, app, text, conversation = null) =>
+      ({ ...envelope("scan_text", reqId), app, text, ...conversationFields(conversation) }),
+    scanFilesBegin: (reqId, app, files, text = null, conversation = null) =>
+      ({ ...envelope("scan_files_begin", reqId), app, files, text, ...conversationFields(conversation) }),
     fileChunk: (reqId, fileId, seq, dataB64) =>
       ({ ...envelope("file_chunk", reqId), file_id: fileId, seq, data_b64: dataB64 }),
     cancel: (reqId) => envelope("cancel", reqId),
-    restoreText: (reqId, text) => ({ ...envelope("restore_text", reqId), text }),
+    restoreText: (reqId, text, conversation = null) =>
+      ({ ...envelope("restore_text", reqId), text, ...conversationFields(conversation) }),
   });
 })();

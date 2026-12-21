@@ -11,6 +11,54 @@ const SITE = AG_SITES.find((s) =>
   s.hosts.some((h) => location.hostname === h || location.hostname.endsWith("." + h))
 );
 
+// ---------------------------------------------------------------- conversation id
+// The id comes from the page URL (rule per site in sites.js). A new chat has none yet, so it
+// gets a temporary "new:<uuid>" (one per new chat in this tab). Once the site gives the chat a
+// real id, the first message after that also carries previous_conversation_id (the temporary
+// id), exactly once, so the agent's vault can move the tokens over (contract 1.1).
+const REBIND_WINDOW_MS = 180000;   // a real id that appears this long after our last message is a chat we opened, not the new one
+
+let tempId = null;       // "new:<uuid>" of the chat we are in (null until the first message)
+let lastSentId = null;   // conversation_id of the last message we sent
+let lastSentAt = 0;
+let rebindFrom = null;   // temporary id waiting to be reported with the real one
+let urlId = null;        // the id currently in the URL (null on a new chat)
+
+function idFromUrl() {
+  const m = SITE.conversation && location.pathname.match(SITE.conversation);
+  return m ? m[1] : null;
+}
+
+function watchUrl() {
+  const id = idFromUrl();
+  if (id === urlId) return;
+  const wasNew = urlId === null;
+  urlId = id;
+  if (id && wasNew && lastSentId?.startsWith("new:") && Date.now() - lastSentAt < REBIND_WINDOW_MS) {
+    rebindFrom = lastSentId;          // our new chat just got its real id
+  } else {
+    rebindFrom = null;                // the user opened some other chat
+  }
+  if (!id) tempId = null;             // back to a new chat: next message gets a fresh temporary id
+}
+
+function nextConversation() {
+  watchUrl();
+  if (urlId) {
+    return { conversation_id: urlId, previous_conversation_id: rebindFrom };
+  }
+  tempId ??= "new:" + crypto.randomUUID();
+  return { conversation_id: tempId, previous_conversation_id: null };
+}
+
+if (SITE) setInterval(watchUrl, 1000);   // notice the moment the site gives a new chat its id
+
+function markSent(conv) {
+  lastSentId = conv.conversation_id;
+  lastSentAt = Date.now();
+  rebindFrom = null;                  // reported once
+}
+
 let busy = false;    // a message is being scanned right now
 let bypass = false;  // the next send is ours, let it through
 
@@ -192,8 +240,11 @@ async function intercept(e, box) {
     if (norm(text) || scannable.length) {        // unscanned files alone never need the agent
       setBadge("בודק את הטקסט והקבצים...", "amber");
       try {
+        const conversation = nextConversation();
+        markSent(conversation);
         reply = await AG_CLIENT.scan({
           app: SITE.app,
+          conversation,
           text: norm(text) ? text : null,         // null: files only, no message typed
           files: scannable,
           onProgress: (p) => setBadge(STAGE_LABEL[p.stage] || "בודק...", "amber"),

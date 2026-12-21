@@ -39,7 +39,8 @@
 
   // files: File[]. text: string or null. onProgress({stage, done, total}) is optional.
   // Resolves { decision, text, files: File[] }; rejects with AgentError.
-  function scan({ app, text, files, onProgress }) {
+  // conversation: { conversation_id, previous_conversation_id } or null.
+  function scan({ app, text, files, conversation = null, onProgress }) {
     return new Promise((resolve, reject) => {
       const reqId = crypto.randomUUID();
       const port = chrome.runtime.connect({ name: "agentguard-scan" });
@@ -119,7 +120,7 @@
       (async () => {
         try {
           if (!files.length) {
-            port.postMessage(C.scanText(reqId, app, text ?? ""));
+            port.postMessage(C.scanText(reqId, app, text ?? "", conversation));
             return;
           }
           const metas = files.map((file) => ({
@@ -133,7 +134,7 @@
           if (metas.some((m) => m.file_type === null)) {
             throw new AgentError("unsupported_type", "unsupported file type");
           }
-          port.postMessage(C.scanFilesBegin(reqId, app, metas, text));
+          port.postMessage(C.scanFilesBegin(reqId, app, metas, text, conversation));
           for (let i = 0; i < files.length; i++) {
             const bytes = new Uint8Array(await files[i].arrayBuffer());
             for (let seq = 0; seq < metas[i].chunks; seq++) {
