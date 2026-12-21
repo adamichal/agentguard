@@ -2,17 +2,22 @@
 and hands them to an EventReporter, ignoring any failure (the real agent never lets reporting break a send,
 see agent/pipeline/service.py `_report`).
 
-Demo, from server/reporter:   python -m reporter_mocks.mock_agent
+Demo: press Run on this file, or from server/reporter:   python -m reporter_mocks.mock_agent
 """
 from __future__ import annotations
 
 import itertools
+import sys
 import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agentguard_contracts import MetadataEvent
+if not __package__:        # started as a plain script (the editor's Run button): add what `-m` would have found
+    _root = Path(__file__).resolve().parents[1]                     # server/reporter
+    sys.path[:0] = [str(_root), str(_root.parents[1] / "contracts")]
+
+from agentguard_contracts import MetadataEvent  # noqa: E402
 
 
 def make_event(**overrides) -> MetadataEvent:
@@ -54,12 +59,15 @@ def main() -> None:
         with QueuedReporter(Path(tmp) / "events.db", transport, PlainProtector(),
                             batch_delay=0.2, base_delay=0.5, max_delay=2) as reporter:
             agent = MockAgent(reporter)
+            print("status:", reporter.status())
             for _ in range(5):
                 agent.scan_done()
+                print("status:", reporter.status())
             print("the server fails the next 2 requests, then recovers; 3 more events are reported meanwhile")
             server.script(503, times=2)
             for _ in range(3):
                 agent.scan_done(event_type="unresolved", coverage_status="partial")
+                print("status:", reporter.status())
             end = time.time() + 20
             while reporter.status()["queued"] and time.time() < end:
                 time.sleep(0.1)
