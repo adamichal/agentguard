@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 Row = tuple[int, str, bytes]          # seq, event_id, blob
@@ -27,12 +28,43 @@ class EventQueue:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._db = sqlite3.connect(self.path, check_same_thread=False)
-        with self._lock:
-            self._db.execute("PRAGMA journal_mode=WAL")
-            self._db.execute("PRAGMA synchronous=NORMAL")
-            self._db.execute(_SCHEMA)
-            self._db.commit()
+        self.recovered_from: Path | None = None            # where the damaged file went, if there was one
+        try:
+            self._db = self._open()
+        except sqlite3.OperationalError:
+            raise                                          # locked, no permission, disk full...: not a damaged file
+        except sqlite3.DatabaseError:
+            self.recovered_from = self._set_aside()
+            self._db = self._open()
+
+    def _open(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.path, check_same_thread=False)
+        try:
+            with self._lock:
+                db.execute("PRAGMA journal_mode=WAL")
+                db.execute("PRAGMA synchronous=NORMAL")
+                if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    raise sqlite3.DatabaseError("the queue file failed its integrity check")
+                db.execute(_SCHEMA)
+                db.commit()
+        except BaseException:
+            db.close()                                     # never leave the file open (and locked) behind a failure
+            raise
+        return db
+
+    def _set_aside(self) -> Path:
+        """Rename the damaged file (and its -wal/-shm files, which belong to it) so a new queue can start."""
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        target = self.path.with_name(f"{self.path.stem}.corrupt-{stamp}{self.path.suffix}")
+        n = 1
+        while target.exists():
+            target = self.path.with_name(f"{self.path.stem}.corrupt-{stamp}-{n}{self.path.suffix}")
+            n += 1
+        for suffix in ("", "-wal", "-shm"):
+            part = Path(str(self.path) + suffix)
+            if part.exists():
+                part.replace(Path(str(target) + suffix))
+        return target
 
     def add(self, event_id: str, blob: bytes, now: float) -> bool:
         """False when this event_id is already queued (the same event reported twice is kept once)."""

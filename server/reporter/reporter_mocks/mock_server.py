@@ -8,6 +8,9 @@ On top of that it can misbehave on purpose, so the reporter's retry logic can be
     server.poison("e-7")                         # any batch containing event e-7 is answered 422
     server.revoke()                              # the token is no longer valid: 401
     server.max_batch = 2                         # bigger batches get 413
+    server.reject_all(422)                       # every event is refused, as if the server expected another contract version
+    server.accept_all()                          # ...and back to normal
+    server.drop_response(1)                      # the next request is stored, then the connection dies before the answer
 """
 from __future__ import annotations
 
@@ -28,6 +31,8 @@ class MockServer:
         self.requests: list[tuple[int, int]] = []        # (events in the request, status answered)
         self._scripted: list[tuple[int, float | None]] = []
         self._poison: set[str] = set()
+        self._reject_all: int | None = None
+        self._drop_response = 0
         self._lock = threading.Lock()
         self._httpd: ThreadingHTTPServer | None = None
 
@@ -38,6 +43,15 @@ class MockServer:
 
     def poison(self, event_id: str) -> None:
         self._poison.add(event_id)
+
+    def reject_all(self, status: int = 422) -> None:
+        self._reject_all = status
+
+    def accept_all(self) -> None:
+        self._reject_all = None
+
+    def drop_response(self, times: int = 1) -> None:
+        self._drop_response = times
 
     def revoke(self) -> None:
         self.token = None
@@ -70,6 +84,9 @@ class MockServer:
                 raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 status, body, retry_after, n = outer._handle(self.path, self.headers.get("Authorization"), raw)
                 outer.requests.append((n, status))
+                if status == -1:                          # stored, but the client never gets the answer
+                    self.close_connection = True
+                    return
                 self._answer(status, body, retry_after)
 
         self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -104,6 +121,8 @@ class MockServer:
                     raise ValueError
             except ValueError:
                 return 400, {}, None, 0
+            if self._reject_all is not None:
+                return self._reject_all, {}, None, len(batch)
             if len(batch) > self.max_batch:
                 return 413, {}, None, len(batch)
             try:
@@ -120,4 +139,7 @@ class MockServer:
                     self.received[e.event_id] = original
                     accepted += 1
             self.duplicates += duplicates
+            if self._drop_response > 0:
+                self._drop_response -= 1
+                return -1, {}, None, len(batch)
             return 200, EventBatchResponse(accepted=accepted, duplicates=duplicates).model_dump(), None, len(batch)

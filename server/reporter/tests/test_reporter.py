@@ -242,3 +242,199 @@ def test_queue_trim_by_age(tmp_path):
     assert q.trim(max_events=10, max_age_seconds=500, now=1000) == 1
     assert [r[1] for r in q.peek(10)] == ["new"]
     q.close()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Review round: damaged queue, clock changes, systematic refusals, and scenarios found by reading the test names
+# ---------------------------------------------------------------------------------------------------------
+import logging
+import socket
+
+from tests.conftest import wait_for as _wait
+
+
+def test_damaged_queue_file_is_set_aside_and_a_new_queue_starts(tmp_path, server):
+    db = tmp_path / "events.db"
+    db.write_bytes(b"this is not a sqlite file" * 100)
+    reporter = QueuedReporter(db, HttpTransport(server.url, lambda: server.token), PlainProtector(),
+                              batch_delay=0.02, tick=0.1)          # must not raise
+    try:
+        assert reporter.status()["queue_recovered"]
+        assert len(list(tmp_path.glob("events.corrupt-*.db"))) == 1   # the old file is kept, not deleted
+        MockAgent(reporter).scan_done()
+        assert _wait(lambda: len(server.received) == 1)
+    finally:
+        reporter.close()
+
+
+def test_a_locked_queue_is_not_mistaken_for_a_damaged_one(tmp_path):
+    import sqlite3
+    db = tmp_path / "events.db"
+    EventQueue(db).close()
+    blocker = sqlite3.connect(db)
+    blocker.execute("BEGIN EXCLUSIVE")
+    try:
+        # opening while another connection holds the file exclusively may fail, but must never rename the file
+        try:
+            EventQueue(db).close()
+        except sqlite3.OperationalError:
+            pass
+        assert db.exists() and not list(tmp_path.glob("*.corrupt-*"))
+    finally:
+        blocker.close()
+
+
+def test_waits_do_not_depend_on_the_pc_clock(make_reporter, server):
+    server.script(503, times=1000)
+    now = [1_000_000.0]
+    reporter = make_reporter(base_delay=30, max_delay=30, clock=lambda: now[0])
+    MockAgent(reporter).scan_done()
+    assert _wait(lambda: reporter.status()["retry_in"] > 0)
+    before = reporter.status()["retry_in"]
+    now[0] -= 3600                                         # the employee (or a sync) sets the clock back an hour
+    assert reporter.status()["retry_in"] <= before + 1
+
+
+def test_a_server_that_refuses_everything_loses_nothing(make_reporter, server):
+    server.reject_all(422)                                 # e.g. it expects another contract version
+    reporter = make_reporter(batch_delay=0.3)
+    agent = MockAgent(reporter)
+    for _ in range(5):
+        agent.scan_done()
+    assert _wait(lambda: reporter.status()["server_refusing"])
+    status = reporter.status()
+    assert status["queued"] == 5 and status["rejected_total"] == 0   # nothing was set aside
+    server.accept_all()
+    reporter.resume()
+    assert _wait(lambda: len(server.received) == 5)
+    assert _wait(lambda: not reporter.status()["server_refusing"])
+
+
+def test_a_lone_refused_event_is_kept_until_the_server_has_accepted_something(make_reporter, server):
+    server.reject_all(422)
+    reporter = make_reporter()
+    MockAgent(reporter).scan_done()
+    assert _wait(lambda: reporter.status()["server_refusing"])
+    assert reporter.status()["queued"] == 1 and reporter.status()["rejected_total"] == 0
+
+
+def test_a_lone_poison_event_is_set_aside_once_the_server_is_known_to_work(make_reporter, server):
+    reporter = make_reporter()
+    agent = MockAgent(reporter)
+    agent.scan_done()                                      # e-1 goes through: the server is known to work
+    assert _wait(lambda: len(server.received) == 1)
+    server.poison("e-2")
+    agent.scan_done()                                      # e-2 alone, refused
+    assert _wait(lambda: reporter.status()["rejected_total"] == 1)
+    agent.scan_done()                                      # e-3 is fine and is not held up by it
+    assert _wait(lambda: "e-3" in server.received)
+
+
+def test_two_reporters_on_one_queue_file(tmp_path, server):
+    db = tmp_path / "events.db"
+
+    def build():
+        return QueuedReporter(db, HttpTransport(server.url, lambda: server.token, timeout=3), PlainProtector(),
+                              batch_delay=0.02, tick=0.1, base_delay=0.05, max_delay=0.2)
+
+    a, b = build(), build()                                # what two agent processes on one machine would be
+    errors = []
+
+    def worker(reporter, prefix):
+        for i in range(60):
+            try:
+                reporter.report(make_event(event_id=f"{prefix}-{i}"))
+            except Exception as e:                         # noqa: BLE001
+                errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(a, "a")), threading.Thread(target=worker, args=(b, "b"))]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    try:
+        assert _wait(lambda: len(server.received) == 120, timeout=15)
+        assert errors == []
+    finally:
+        a.close()
+        b.close()
+
+
+def test_the_answer_got_lost_after_the_server_stored(make_reporter, server):
+    server.drop_response(1)                                # stored, then the connection dies before the answer
+    reporter = make_reporter()
+    MockAgent(reporter).scan_done()
+    assert _wait(lambda: reporter.status()["queued"] == 0)
+    assert list(server.received) == ["e-1"]                # once in the server's database
+    assert server.duplicates == 1                          # the second send was recognised, and counted as delivered
+
+
+@pytest.fixture
+def silent_server():
+    """Accepts connections and never answers."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(5)
+    held = []
+
+    def accept_forever():
+        try:
+            while True:
+                held.append(sock.accept())
+        except OSError:                                    # the socket was closed at the end of the test
+            pass
+
+    threading.Thread(target=accept_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{sock.getsockname()[1]}"
+    sock.close()
+
+
+def test_a_server_that_never_answers_does_not_stall_the_reporter(tmp_path, silent_server):
+    reporter = QueuedReporter(tmp_path / "q.db", HttpTransport(silent_server, lambda: "t", timeout=0.5), PlainProtector(),
+                              batch_delay=0.01, tick=0.1, base_delay=0.1, max_delay=0.2)
+    try:
+        agent = MockAgent(reporter)
+        agent.scan_done()
+        time.sleep(1.5)                                    # at least one request has timed out and been retried
+        start = time.time()
+        agent.scan_done()
+        assert time.time() - start < 0.5                   # new events still go in at once
+        assert reporter.status()["queued"] == 2
+        start = time.time()
+        assert reporter.flush(timeout=1) == 0
+        assert time.time() - start < 3
+    finally:
+        reporter.close()
+
+
+def test_closing_while_a_request_is_in_flight_returns_in_time_and_keeps_the_events(tmp_path, silent_server):
+    db = tmp_path / "q.db"
+    reporter = QueuedReporter(db, HttpTransport(silent_server, lambda: "t", timeout=30), PlainProtector(), batch_delay=0.01)
+    MockAgent(reporter).scan_done()
+    time.sleep(0.5)                                        # the sender is now waiting for an answer that never comes
+    start = time.time()
+    reporter.close(wait=0.5)
+    assert time.time() - start < 3
+    assert EventQueue(db).count() == 1                     # the event is still there for the next run
+
+
+def test_the_token_and_the_event_contents_never_reach_the_log(make_reporter, server, caplog):
+    caplog.set_level(logging.DEBUG, logger="agentguard.reporter")
+    server.script(503, times=2)
+    reporter = make_reporter()
+    MockAgent(reporter).scan_done(employee_id="emp-private-99")
+    assert _wait(lambda: len(server.received) == 1)
+    server.revoke()
+    reporter.report(make_event(event_id="e-x", employee_id="emp-private-99"))
+    assert _wait(lambda: reporter.status()["auth_failed"])
+    assert server.token is None and "test-device-token" not in caplog.text and "emp-private-99" not in caplog.text
+
+
+def test_a_full_queue_keeps_reporting_fast(make_reporter, server):
+    server.script(503, times=100000)
+    reporter = make_reporter(max_events=1500, base_delay=60, max_delay=60)
+    agent = MockAgent(reporter)
+    for _ in range(1600):
+        agent.scan_done()
+    start = time.time()
+    agent.scan_done()
+    assert time.time() - start < 0.25
+    assert reporter.status()["queued"] == 1500

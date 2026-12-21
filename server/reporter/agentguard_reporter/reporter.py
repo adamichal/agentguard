@@ -48,10 +48,13 @@ class QueuedReporter:
         rejected_path: Path | None = None,
         on_auth_failed: Callable[[], None] | None = None,
         jitter: Callable[[], float] = lambda: random.uniform(0.8, 1.2),
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.time,           # wall clock: when an event was queued (age limit), log lines
+        monotonic: Callable[[], float] = time.monotonic,  # waits and deadlines: immune to the PC's clock being changed
     ):
         self._queue_path = Path(queue_path)
-        self._queue = EventQueue(self._queue_path)
+        self._queue = EventQueue(self._queue_path)         # a damaged file is set aside and a new queue started
+        if self._queue.recovered_from:
+            log.error("the event queue file was damaged; set aside as %s, started a new queue", self._queue.recovered_from.name)
         self._transport = transport
         self._protector = protector or default_protector()
         self._max_events, self._max_age = max_events, max_age_days * 86400
@@ -61,11 +64,14 @@ class QueuedReporter:
         self._max_retry_after, self._auth_retry = max_retry_after, auth_retry
         self._rejected_path = Path(rejected_path) if rejected_path else self._queue_path.with_suffix(".rejected.jsonl")
         self._on_auth_failed, self._jitter, self._clock = on_auth_failed, jitter, clock
+        self._mono = monotonic
 
         self._failures = 0
         self._retry_at = 0.0
         self._epoch = 0                    # bumped by resume(), so a failure that was already in flight cannot undo it
         self._auth_failed = False
+        self._refusing = False             # the server refuses events in a way that looks systematic, not one bad event
+        self._trust = False                # the server has accepted events since the last time it refused one
         self._sent_total = self._rejected_total = self._dropped_total = 0
         self._drain_lock = threading.Lock()
         self._wake, self._stop = threading.Event(), threading.Event()
@@ -87,7 +93,7 @@ class QueuedReporter:
 
     def flush(self, timeout: float = 5.0) -> int:
         """Send what is queued now (ignoring any backoff), for at most `timeout` seconds. Returns how many were sent."""
-        deadline = self._clock() + timeout
+        deadline = self._mono() + timeout
         if not self._drain_lock.acquire(timeout=max(0.0, timeout)):
             return 0                                       # the sender is in the middle of a request
         try:
@@ -101,13 +107,15 @@ class QueuedReporter:
     def start(self) -> None:
         self._ensure_started()
 
-    def close(self, flush_timeout: float = 0.0) -> None:
+    def close(self, flush_timeout: float = 0.0, wait: float = 5.0) -> None:
+        """Stop. Tries to send what is queued for `flush_timeout` seconds, then waits at most `wait` for the sender.
+        Whatever was not sent stays in the queue file for the next run."""
         if flush_timeout > 0:
             self.flush(flush_timeout)
         self._stop.set()
         self._wake.set()
         if self._thread:
-            self._thread.join(timeout=5)
+            self._thread.join(timeout=wait)
         self._queue.close()
 
     def __enter__(self) -> "QueuedReporter":
@@ -131,7 +139,9 @@ class QueuedReporter:
             "rejected_total": self._rejected_total,
             "dropped_total": self._dropped_total,
             "auth_failed": self._auth_failed,
-            "retry_in": max(0.0, self._retry_at - self._clock()),
+            "server_refusing": self._refusing,
+            "queue_recovered": self._queue.recovered_from is not None,
+            "retry_in": max(0.0, self._retry_at - self._mono()),
         }
 
     # ------------------------------------------------------------------ the sender
@@ -159,10 +169,10 @@ class QueuedReporter:
 
     def _drain(self, force: bool, deadline: float | None) -> float:
         """Send batches until the queue is empty or something stops us. Returns how long to wait before the next try."""
-        if not force and self._clock() < self._retry_at:
-            return self._retry_at - self._clock()
+        if not force and self._mono() < self._retry_at:
+            return self._retry_at - self._mono()
         while True:
-            if deadline is not None and self._clock() >= deadline:
+            if deadline is not None and self._mono() >= deadline:
                 return self._tick
             rows = self._queue.peek(self._batch_size)
             if not rows:
@@ -172,23 +182,34 @@ class QueuedReporter:
             if delay is not None:
                 if epoch != self._epoch:                    # resume() was called while this request was failing
                     continue
-                self._retry_at = self._clock() + delay
+                self._retry_at = self._mono() + delay
                 return delay
 
     def _process(self, rows: list[Row], deadline: float | None) -> float | None:
         """Send one batch. None = done, go on; a number = stop and wait that many seconds."""
+        kind, value = self._attempt(rows, deadline)
+        if kind == "ok":
+            return None
+        if kind == "wait":
+            return value
+        return self._refused(rows, value, deadline)
+
+    def _attempt(self, rows: list[Row], deadline: float | None):
+        """One request. ("ok", None) | ("wait", seconds) | ("bad", SendResult) when the server refused the content."""
         events, rows = self._decode(rows)
         if not rows:
-            return None
-        timeout = None if deadline is None else max(0.1, deadline - self._clock())
+            return "ok", None
+        timeout = None if deadline is None else max(0.1, deadline - self._mono())
         res = self._transport.send(events, timeout)
         seqs = [r[0] for r in rows]
 
         if 200 <= res.status < 300:
             self._queue.delete(seqs)
             self._sent_total += len(rows)
-            self._failures, self._retry_at, self._auth_failed = 0, 0.0, False
-            return None
+            self._failures, self._retry_at = 0, 0.0
+            self._auth_failed = self._refusing = False
+            self._trust = True
+            return "ok", None
 
         if res.status in _AUTH:
             if not self._auth_failed:
@@ -200,28 +221,63 @@ class QueuedReporter:
                         self._on_auth_failed()
                     except Exception:                       # noqa: BLE001
                         log.exception("on_auth_failed raised")
-            return self._auth_retry
+            return "wait", self._auth_retry
 
         if res.status in _BAD_REQUEST:
-            if len(rows) > 1:                               # the server does not say which one: send them one by one
-                for row in rows:
-                    delay = self._process([row], deadline)
-                    if delay is not None:
-                        return delay
-                return None
-            self._reject(rows[0], f"server answered {res.status}")
-            return None
+            return "bad", res
 
         self._queue.bump_attempts(seqs)
-        return self._retry_delay(res)
+        return "wait", self._retry_delay(res)
+
+    def _refused(self, rows: list[Row], res: SendResult, deadline: float | None) -> float | None:
+        """The server refused the content (400/413/422). Set aside an event only when it is that event that is wrong.
+
+        If every event of a batch is refused, or a lone event is refused right after the server refused one, the cause
+        is probably systematic (for example the server expects another contract version): nothing is set aside, the
+        events stay queued and we wait like after any failure. Set-aside events keep only their id, so they would be lost.
+        """
+        if len(rows) == 1:
+            if self._trust:
+                self._trust = False                         # one refusal is probably this event; the next one will not be
+                self._reject(rows[0], f"server answered {res.status}")
+                return None
+            return self._systematic(res)
+        bad, accepted = [], 0
+        for row in rows:                                    # the server does not say which one: send them one by one
+            kind, value = self._attempt([row], deadline)
+            if kind == "ok":
+                accepted += 1
+            elif kind == "wait":
+                return value
+            else:
+                bad.append((row, value))
+        if not bad:
+            return None
+        if accepted:                                        # the server took the others, so these really are wrong
+            for row, bad_res in bad:
+                self._reject(row, f"server answered {bad_res.status}")
+            return None
+        self._trust = False
+        return self._systematic(bad[0][1])
+
+    def _systematic(self, res: SendResult) -> float:
+        if not self._refusing:
+            log.warning("the server refuses these events (%d) and has accepted none: keeping them queued", res.status)
+        self._refusing = True
+        return self._backoff()
+
+    def _backoff(self) -> float:
+        delay = min(self._max_delay, self._base_delay * 2 ** self._failures) * self._jitter()
+        self._failures += 1
+        return delay
 
     def _retry_delay(self, res: SendResult) -> float:
         """Network error, 5xx or any other answer we cannot act on: keep the events and wait."""
         if res.retry_after is not None and res.status in _HONOR_RETRY_AFTER:
             delay = min(res.retry_after, self._max_retry_after)
+            self._failures += 1
         else:
-            delay = min(self._max_delay, self._base_delay * 2 ** self._failures) * self._jitter()
-        self._failures += 1
+            delay = self._backoff()
         log.info("send failed (status %s), %d queued, next try in %.0fs", res.status, self._queue.count(), delay)
         return delay
 

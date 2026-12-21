@@ -26,12 +26,17 @@ reporter.flush(5)        # try to send what is queued right now, at most 5 secon
 | network error, 5xx, anything unexpected | keeps the events, waits 5s, 10s, 20s ... up to 15 min (small random jitter), never gives up |
 | 429 / 503 with `Retry-After` | waits what the server asked, but at most 1 hour |
 | 401 / 403 (token revoked) | **keeps everything**, stops, looks again every hour, calls `on_auth_failed` once. `resume()` retries now (e.g. after re-enrolling) |
-| 400 / 413 / 422 | sends the batch's events one by one; an event the server still refuses goes to a `.rejected.jsonl` file next to the queue, e.g. `events.rejected.jsonl` (id, reason, time, never content) and the rest continue |
+| 400 / 413 / 422 | sends the batch's events one by one. If the server accepts the others, the event it still refuses is set aside in a `.rejected.jsonl` file next to the queue, e.g. `events.rejected.jsonl` (id, reason, time, never content), and the rest continue. If it refuses **all** of them (or a lone event right after it refused one), the cause looks systematic, for example another contract version: **nothing is set aside**, the events stay queued, it waits like after any failure and `status()["server_refusing"]` is true |
 
 Other rules: events leave in batches of up to 100 (contract 8), about a second after the first one is reported so
 events that come together travel together; a timer drains the backlog every minute and at start-up. The queue holds
 at most 20,000 events or 90 days; beyond that the oldest are dropped and counted (`status()["dropped_total"]`).
 An event that does not validate as `MetadataEvent` (an extra field, for example) is refused by `report()` and never queued.
+
+Damaged queue file: if `events.db` is not a valid SQLite file (a bad shutdown, a bad copy), it is renamed to
+`events.corrupt-<time>.db`, a new queue starts, an error is logged and `status()["queue_recovered"]` is true. A file that is
+merely locked or unreadable is not treated as damaged. Waits and deadlines use the monotonic clock, so changing the PC's
+clock does not stretch or skip them; only the age limit and log times use the wall clock.
 
 Concurrency: `report()` is safe to call from any number of threads. Sending is done by one background thread, one request
 at a time (the volume is low, and one request keeps retry and ordering simple); `flush()` takes the same lock, so an
@@ -50,7 +55,7 @@ at the same moment (a unique constraint on `event_id`).
 | `transport.py` | `HttpTransport`: one HTTPS `POST /api/v1/events` with the Bearer token, returning a `SendResult` (status, `Retry-After`, body). Status 0 means no answer (network error). It refuses non-https addresses except localhost. It knows nothing about queues or retries. |
 | `__init__.py` | The names you import: `QueuedReporter`, `HttpTransport`, `PlainProtector`, `DpapiProtector` and the rest. |
 
-Around it: `reporter_mocks/` (stand-in server and agent, see below), `tests/` (21 tests), `conftest.py` (makes the tests run
+Around it: `reporter_mocks/` (stand-in server and agent, see below), `tests/` (33 tests), `conftest.py` (makes the tests run
 from a plain checkout), `pyproject.toml`.
 
 ## Use
@@ -75,6 +80,8 @@ reporter.close(flush_timeout=3) # on shutdown
 | `rejected_total` | events set aside because the server refused them |
 | `dropped_total` | events deleted because the queue was full or older than 90 days |
 | `auth_failed` | the server rejected the device token |
+| `server_refusing` | the server refuses the events themselves (400/413/422) in a way that looks systematic; they are kept |
+| `queue_recovered` | the queue file was damaged at start-up and a new one was started |
 | `retry_in` | seconds until the next try after a failure (0 = nothing is waiting) |
 
 On anything but Windows pass `protector=PlainProtector()` (not encryption; tests and development only).
