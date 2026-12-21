@@ -1,0 +1,9 @@
+# agent/ runtime + dev dependencies (install after the repo-level requirements.txt and `pip install -e contracts`)
+pywebview>=5        # approval window
+pywin32             # clipboard (desktop capture)
+pynput>=1.7         # global keyboard/mouse hooks (desktop capture)
+pystray>=0.19       # tray icon
+Pillow>=10          # tray icon image
+openpyxl>=3.1      # xlsx adapter (Agam), needed by the packaged agent too
+psutil              # probe tool only (python -m agent.desktop.probe attach --handles)
+pyinstaller         # packaging

@@ -30,6 +30,7 @@ class ScanText(Envelope):
     type: Literal["scan_text"] = "scan_text"
     app: App
     text: str
+    conversation_id: Optional[str] = None   # from the URL; "new:<uuid>" (per tab) before the site gives one
 
 
 class FileMeta(BaseModel):
@@ -46,6 +47,7 @@ class ScanFilesBegin(Envelope):
     app: App
     files: list[FileMeta]
     text: Optional[str] = None     # message typed together with the files, if any
+    conversation_id: Optional[str] = None
 
 
 class FileChunk(Envelope):
@@ -63,6 +65,8 @@ class Cancel(Envelope):
 class RestoreText(Envelope):
     type: Literal["restore_text"] = "restore_text"
     text: str
+    app: Optional[App] = None
+    conversation_id: Optional[str] = None   # None: the agent picks the scope from the tokens in text
 
 
 # ---------- agent -> extension

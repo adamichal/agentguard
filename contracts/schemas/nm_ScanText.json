@@ -31,6 +31,18 @@
     "text": {
       "title": "Text",
       "type": "string"
+    },
+    "conversation_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Conversation Id"
     }
   },
   "required": [

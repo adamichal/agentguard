@@ -20,6 +20,37 @@
     "text": {
       "title": "Text",
       "type": "string"
+    },
+    "app": {
+      "anyOf": [
+        {
+          "enum": [
+            "chatgpt",
+            "claude",
+            "gemini",
+            "chatgpt_desktop",
+            "claude_desktop"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "App"
+    },
+    "conversation_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Conversation Id"
     }
   },
   "required": [

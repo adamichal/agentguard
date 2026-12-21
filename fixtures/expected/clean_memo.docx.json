@@ -1,0 +1,14 @@
+{
+  "file": "clean_memo.docx",
+  "coverage": "full",
+  "injection": false,
+  "must_find": [],
+  "must_not_find": [
+    "מזכר פנימי",
+    "ראש הצוות",
+    "הנהלת המחלקה",
+    "יומיים בשבוע",
+    "לוח המשמרות"
+  ],
+  "notes": "no sensitive data: false-positive check"
+}
