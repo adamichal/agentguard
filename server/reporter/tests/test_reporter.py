@@ -438,3 +438,41 @@ def test_a_full_queue_keeps_reporting_fast(make_reporter, server):
     agent.scan_done()
     assert time.time() - start < 0.25
     assert reporter.status()["queued"] == 1500
+
+
+# ---------------------------------------------------------------- contract 8: accepted + duplicates == events sent
+def test_an_answer_that_adds_up_is_not_flagged(make_reporter, server, caplog):
+    reporter = make_reporter()
+    MockAgent(reporter).scan_done()
+    assert _wait(lambda: reporter.status()["queued"] == 0)
+    assert reporter.status()["count_mismatch_total"] == 0
+    assert "does not add up" not in caplog.text
+
+
+def test_a_repeat_still_adds_up(make_reporter, server):
+    server.drop_response(1)                                # stored, answer lost: the resend is counted as a duplicate
+    reporter = make_reporter()
+    MockAgent(reporter).scan_done()
+    assert _wait(lambda: reporter.status()["queued"] == 0)
+    assert reporter.status()["count_mismatch_total"] == 0  # 0 accepted + 1 duplicate == 1 sent
+
+
+def test_counts_that_do_not_add_up_are_logged_and_the_batch_is_still_delivered(make_reporter, server, caplog):
+    caplog.set_level(logging.WARNING, logger="agentguard.reporter")
+    server.misreport(1)                                    # says 2 accepted for 1 event sent
+    reporter = make_reporter()
+    MockAgent(reporter).scan_done()
+    assert _wait(lambda: reporter.status()["queued"] == 0)  # any 2xx is delivered: nothing is held back or resent
+    assert reporter.status()["count_mismatch_total"] == 1
+    assert reporter.status()["sent_total"] == 1
+    assert "does not add up" in caplog.text
+    assert "2 accepted + 0 duplicates for 1 events sent" in caplog.text
+    assert len(server.requests) == 1                       # not sent again
+
+
+def test_a_200_without_counts_is_flagged(make_reporter, server):
+    server.misreport(None)
+    reporter = make_reporter()
+    MockAgent(reporter).scan_done()
+    assert _wait(lambda: reporter.status()["queued"] == 0)
+    assert reporter.status()["count_mismatch_total"] == 1

@@ -73,6 +73,7 @@ class QueuedReporter:
         self._refusing = False             # the server refuses events in a way that looks systematic, not one bad event
         self._trust = False                # the server has accepted events since the last time it refused one
         self._sent_total = self._rejected_total = self._dropped_total = 0
+        self._mismatch_total = 0           # answers whose counts did not add up to the events sent
         self._drain_lock = threading.Lock()
         self._wake, self._stop = threading.Event(), threading.Event()
         self._thread: threading.Thread | None = None
@@ -138,6 +139,7 @@ class QueuedReporter:
             "sent_total": self._sent_total,
             "rejected_total": self._rejected_total,
             "dropped_total": self._dropped_total,
+            "count_mismatch_total": self._mismatch_total,
             "auth_failed": self._auth_failed,
             "server_refusing": self._refusing,
             "queue_recovered": self._queue.recovered_from is not None,
@@ -204,6 +206,7 @@ class QueuedReporter:
         seqs = [r[0] for r in rows]
 
         if 200 <= res.status < 300:
+            self._check_counts(res, len(events))
             self._queue.delete(seqs)
             self._sent_total += len(rows)
             self._failures, self._retry_at = 0, 0.0
@@ -228,6 +231,22 @@ class QueuedReporter:
 
         self._queue.bump_attempts(seqs)
         return "wait", self._retry_delay(res)
+
+    def _check_counts(self, res: SendResult, sent: int) -> None:
+        """Contract 8: accepted + duplicates == the number of events in the request. The answer cannot check itself (it
+        does not know how many events were sent), so the check is here. A mismatch is logged and counted, nothing more:
+        any 2xx still means the batch is delivered, and keeping it queued would only resend events the server may hold."""
+        accepted, duplicates = res.body.get("accepted"), res.body.get("duplicates")
+        if type(accepted) is int and type(duplicates) is int:
+            if accepted + duplicates == sent:
+                return
+            what = f"{accepted} accepted + {duplicates} duplicates for {sent} events sent"
+        elif res.status == 200:
+            what = f"no counts for {sent} events sent"
+        else:
+            return                                          # 201/202/204 may legitimately carry no body
+        self._mismatch_total += 1
+        log.warning("the server's answer does not add up (%s)", what)
 
     def _refused(self, rows: list[Row], res: SendResult, deadline: float | None) -> float | None:
         """The server refused the content (400/413/422). Set aside an event only when it is that event that is wrong.

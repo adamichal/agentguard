@@ -22,7 +22,7 @@ reporter.flush(5)        # try to send what is queued right now, at most 5 secon
 
 | Server says | The reporter |
 |---|---|
-| 2xx | removes the batch from the queue (a duplicate counts as delivered) |
+| 2xx | removes the batch from the queue (a duplicate counts as delivered). It also checks the answer: `accepted + duplicates` must equal the number of events sent (contract 8). If it does not, or a 200 has no counts, it logs a warning (counts only) and adds to `status()["count_mismatch_total"]`; the batch is still treated as delivered |
 | network error, 5xx, anything unexpected | keeps the events, waits 5s, 10s, 20s ... up to 15 min (small random jitter), never gives up |
 | 429 / 503 with `Retry-After` | waits what the server asked, but at most 1 hour |
 | 401 / 403 (token revoked) | **keeps everything**, stops, looks again every hour, calls `on_auth_failed` once. `resume()` retries now (e.g. after re-enrolling) |

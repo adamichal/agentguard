@@ -11,6 +11,8 @@ On top of that it can misbehave on purpose, so the reporter's retry logic can be
     server.reject_all(422)                       # every event is refused, as if the server expected another contract version
     server.accept_all()                          # ...and back to normal
     server.drop_response(1)                      # the next request is stored, then the connection dies before the answer
+    server.misreport(1)                          # answer 200 with `accepted` one too high (counts that do not add up)
+    server.misreport(None)                       # answer 200 without any counts
 """
 from __future__ import annotations
 
@@ -33,6 +35,7 @@ class MockServer:
         self._poison: set[str] = set()
         self._reject_all: int | None = None
         self._drop_response = 0
+        self._misreport: int | None = 0                  # added to `accepted`; None = leave the counts out
         self._lock = threading.Lock()
         self._httpd: ThreadingHTTPServer | None = None
 
@@ -52,6 +55,9 @@ class MockServer:
 
     def drop_response(self, times: int = 1) -> None:
         self._drop_response = times
+
+    def misreport(self, delta: int | None) -> None:
+        self._misreport = delta
 
     def revoke(self) -> None:
         self.token = None
@@ -142,4 +148,8 @@ class MockServer:
             if self._drop_response > 0:
                 self._drop_response -= 1
                 return -1, {}, None, len(batch)
-            return 200, EventBatchResponse(accepted=accepted, duplicates=duplicates).model_dump(), None, len(batch)
+            if self._misreport is None:
+                return 200, {}, None, len(batch)
+            body = EventBatchResponse(accepted=accepted, duplicates=duplicates).model_dump()
+            body["accepted"] += self._misreport             # normally +0; misreport(n) breaks the contract on purpose
+            return 200, body, None, len(batch)
