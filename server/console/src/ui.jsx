@@ -13,6 +13,19 @@ export function useLoad(fn, deps = []) {
   return { ...state, reload: run };
 }
 
-export const ErrorBox = ({ error }) => error ? <div className="error">{error.message || String(error)}</div> : null;
-export const Notice = ({ children }) => children ? <div className="notice">{children}</div> : null;
+export const Icon = ({ name, flip }) => <span className={flip ? "icon flip" : "icon"} aria-hidden="true">{name}</span>;
+
+export const PageHeader = ({ title, children, actions }) => (
+  <header className="page-header">
+    <div><h1>{title}</h1>{children && <p>{children}</p>}</div>
+    {actions && <div className="row center">{actions}</div>}
+  </header>
+);
+
+export const Badge = ({ tone = "", children }) => <span className={`badge ${tone}`}>{children}</span>;
+
+export const ErrorBox = ({ error }) => error
+  ? <div className="banner error" role="alert"><Icon name="error" />{error.message || String(error)}</div> : null;
+export const Notice = ({ children }) => children
+  ? <div className="banner success" role="status"><Icon name="check_circle" />{children}</div> : null;
 export const Loading = ({ loading }) => loading ? <p className="muted">טוען…</p> : null;

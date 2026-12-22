@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { api } from "../api.js";
-import { ErrorBox, Loading, Notice, useLoad } from "../ui.jsx";
+import { ErrorBox, Loading, Notice, PageHeader, useLoad } from "../ui.jsx";
 
 export default function Employees() {
   const { data, error, loading, reload } = useLoad(api.listEmployees);
@@ -19,23 +19,24 @@ export default function Employees() {
     } catch (e) { setActionError(e); }
   }
   return (
-    <div>
-      <h2>עובדים</h2>
-      <p className="muted">מזהי העובדים שמותר להם להירשם. בהרשמה השרת בודק רק שהמזהה ברשימה, ולא שמי שהקליד אותו הוא באמת אותו עובד.</p>
+    <main className="page">
+      <PageHeader title="עובדים">
+        מזהי העובדים שמותר להם להירשם. בהרשמה השרת בודק רק שהמזהה ברשימה, ולא שמי שהקליד אותו הוא באמת אותו עובד.
+      </PageHeader>
       <section className="card">
         <label>הוספת מזהים (מופרדים ברווח, בפסיק או בשורה חדשה)
           <textarea rows="3" dir="ltr" value={text} onChange={(e) => setText(e.target.value)} placeholder="E-17, E-18" />
         </label>
-        <button className="primary" onClick={add} disabled={!text.trim()}>הוספה</button>
+        <div><button className="primary" onClick={add} disabled={!text.trim()}>הוספה</button></div>
         <Notice>{msg}</Notice><ErrorBox error={actionError} />
       </section>
       <ErrorBox error={error} /><Loading loading={loading && !data} />
       {data && (
         <div className="chips">
-          {data.map((e) => <span className="chip" dir="ltr" key={e}>{e}</span>)}
+          {data.map((e) => <span className="chip" key={e}>{e}</span>)}
           {data.length === 0 && <span className="muted">הרשימה ריקה</span>}
         </div>
       )}
-    </div>
+    </main>
   );
 }
