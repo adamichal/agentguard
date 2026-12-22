@@ -1,0 +1,300 @@
+<!DOCTYPE html><html lang="he" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>כניסה — AgentGuard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="976ab9e7edc5e204===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'sidebar-bg': '#12332B',
+        'on-sidebar': '#FFFFFF',
+        'sidebar-muted': '#B8D0C7',
+        'sidebar-active': '#1C4B3F',
+        'sidebar-border': '#235347',
+        'primary': '#0F7B5A',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#E6F4EF',
+        'on-primary-container': '#084C37',
+        'secondary': '#3F5E54',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#E3EDE9',
+        'on-secondary-container': '#243B34',
+        'surface': '#F4F6F5',
+        'on-surface': '#131E19',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#EDF1EF',
+        'surface-container': '#E4EAE7',
+        'surface-container-high': '#DAE2DE',
+        'on-surface-variant': '#4B5953',
+        'outline': '#6E7A73',
+        'outline-variant': '#D4DDD9',
+        'warning': '#904D00',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#6E3900',
+        'error': '#B91D20',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#93000E',
+        'success': '#0F7B5A',
+        'on-success': '#FFFFFF',
+        'success-container': '#E6F4EF',
+        'on-success-container': '#084C37',
+        'scrim': '#0B1C16',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '28px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Heebo"', 'sans-serif'],
+        'headline': ['"Heebo"', 'sans-serif'],
+        'title': ['"Heebo"', 'sans-serif'],
+        'body': ['"Heebo"', 'sans-serif'],
+        'label': ['"Heebo"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    body { letter-spacing: 0px; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body text-body-md antialiased">
+  <main class="min-h-screen flex flex-col items-center justify-center p-gutter-xl gap-gutter-lg">
+
+    <!-- Auth Card -->
+    <section class="w-full max-w-[440px] bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-xl flex flex-col gap-gutter-lg">
+      <!-- Brand Header (Logo never mirrored) -->
+      <header class="flex flex-col items-center text-center gap-3">
+        <img src="data:image/png;base64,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" alt="AgentGuard" class="w-12 h-12 rounded-md object-cover" data-stitch-original-src="143214db33cd7979===../../uploads/image-79039d.png">
+        <div class="flex flex-col gap-1">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface" dir="ltr">AgentGuard</h1>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">כניסה לקונסולת הניהול</p>
+        </div>
+      </header>
+
+      <!-- Step Indicator -->
+      <div class="flex items-center justify-center gap-2">
+        <span id="dot-step-1" class="h-1.5 w-8 rounded-full bg-primary"></span>
+        <span id="dot-step-2" class="h-1.5 w-8 rounded-full bg-surface-container"></span>
+      </div>
+
+      <!-- Step 1: Password -->
+      <form id="step-password" class="flex flex-col gap-gutter-md" novalidate>
+        <div class="flex flex-col gap-1.5">
+          <label for="input-password" data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">סיסמת מנהל</label>
+          <div class="relative">
+            <input id="input-password" type="password" value="••••••••••••" autocomplete="current-password" class="w-full rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-md py-2.5 pr-3.5 pl-10 focus:border-primary focus:ring-1 focus:ring-primary" dir="ltr">
+            <button id="toggle-password" type="button" aria-label="הצגת סיסמה" class="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface p-1 cursor-pointer">
+              <span id="toggle-password-icon" class="material-symbols-outlined text-[20px]" aria-hidden="true">visibility</span>
+            </button>
+          </div>
+          <p id="password-error" hidden data-design-text-token="body-sm" class="font-body text-body-sm text-error">יש להזין סיסמה כדי להמשיך.</p>
+        </div>
+
+        <button id="btn-next-step" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-primary text-on-primary hover:bg-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change cursor-pointer">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">המשך</span>
+          <span class="material-symbols-outlined text-[18px] scale-x-[-1]" aria-hidden="true">arrow_forward</span>
+        </button>
+      </form>
+
+      <!-- Step 2: 6-digit Authenticator App Code -->
+      <form id="step-totp" hidden class="flex flex-col gap-gutter-md" novalidate>
+        <div class="p-3 rounded bg-surface-container-low border border-outline-variant flex items-start gap-2.5">
+          <span class="material-symbols-outlined text-[20px] text-primary shrink-0 mt-0.5" aria-hidden="true">phonelink_lock</span>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">
+            הזינו את הקוד בן 6 הספרות המופיע כעת באפליקציית האימות בטלפון.
+          </p>
+        </div>
+
+        <!-- Invalid Login Code Alert -->
+        <div id="totp-error" hidden role="alert" class="p-3 rounded bg-error-container border border-error flex items-start gap-2.5">
+          <span class="material-symbols-outlined text-[20px] text-on-error-container shrink-0 mt-0.5" aria-hidden="true">error</span>
+          <div class="flex flex-col gap-0.5">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-error-container">קוד האימות שגוי או שפג תוקפו</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-error-container">בדקו שהשעה בטלפון מסונכרנת ונסו להזין קוד חדש.</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <label for="input-totp" data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">קוד אימות (6 ספרות)</label>
+          <input id="input-totp" type="text" inputmode="numeric" maxlength="6" placeholder="000000" class="w-full rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-mono text-headline-md text-center tracking-widest py-3 px-4 focus:border-primary focus:ring-1 focus:ring-primary tabular-nums" dir="ltr">
+        </div>
+
+        <button id="btn-verify-totp" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-primary text-on-primary hover:bg-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change cursor-pointer">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">כניסה לקונסולה</span>
+        </button>
+
+        <button id="btn-back-password" type="button" class="inline-flex items-center justify-center gap-1.5 text-on-surface-variant hover:text-on-surface font-label text-label-md cursor-pointer py-1">
+          <span class="material-symbols-outlined text-[16px] scale-x-[-1]" aria-hidden="true">arrow_back</span>
+          <span>חזרה להזנת סיסמה</span>
+        </button>
+      </form>
+
+      <!-- Success Feedback (demo) -->
+      <div id="login-success" hidden class="p-gutter-md rounded-md bg-success-container border border-primary flex items-center gap-3">
+        <span class="material-symbols-outlined text-[22px] text-on-success-container" aria-hidden="true">check_circle</span>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-success-container">האימות הושלם בהצלחה. מעביר למסך האירועים...</p>
+      </div>
+
+      <!-- Privacy Note inside Auth Card -->
+      <footer class="pt-gutter-md border-t border-outline-variant flex items-start gap-2">
+        <span class="material-symbols-outlined text-[18px] text-on-surface-variant shrink-0 mt-0.5" aria-hidden="true">lock</span>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">
+          לשרת מגיעים רק נתוני אירועים. תוכן ההודעות והקבצים לא יוצא ממחשב העובד.
+        </p>
+      </footer>
+    </section>
+
+    <!-- Quiet State Preview Switcher -->
+    <div class="flex items-center gap-2">
+      <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-surface-variant">מצב תצוגה:</span>
+      <div class="inline-flex rounded border border-outline-variant bg-surface-container-lowest p-0.5">
+        <button type="button" data-auth-state="step1" class="auth-tab px-2.5 py-1 rounded-sm font-label text-label-sm bg-primary text-on-primary cursor-pointer">שלב 1: סיסמה</button>
+        <button type="button" data-auth-state="step2" class="auth-tab px-2.5 py-1 rounded-sm font-label text-label-sm text-on-surface-variant hover:text-on-surface cursor-pointer">שלב 2: קוד אימות</button>
+        <button type="button" data-auth-state="invalid" class="auth-tab px-2.5 py-1 rounded-sm font-label text-label-sm text-on-surface-variant hover:text-on-surface cursor-pointer">קוד שגוי</button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const stepPassword = document.getElementById('step-password');
+    const stepTotp = document.getElementById('step-totp');
+    const dot1 = document.getElementById('dot-step-1');
+    const dot2 = document.getElementById('dot-step-2');
+    const inputPw = document.getElementById('input-password');
+    const pwErr = document.getElementById('password-error');
+    const inputTotp = document.getElementById('input-totp');
+    const totpErr = document.getElementById('totp-error');
+    const loginSuccess = document.getElementById('login-success');
+
+    document.getElementById('toggle-password').addEventListener('click', () => {
+      const isPw = inputPw.type === 'password';
+      inputPw.type = isPw ? 'text' : 'password';
+      document.getElementById('toggle-password-icon').textContent = isPw ? 'visibility_off' : 'visibility';
+    });
+
+    function setAuthState(mode) {
+      loginSuccess.hidden = true;
+      if (mode === 'step1') {
+        stepPassword.hidden = false;
+        stepTotp.hidden = true;
+        totpErr.hidden = true;
+        dot1.className = 'h-1.5 w-8 rounded-full bg-primary';
+        dot2.className = 'h-1.5 w-8 rounded-full bg-surface-container';
+      } else if (mode === 'step2') {
+        stepPassword.hidden = true;
+        stepTotp.hidden = false;
+        totpErr.hidden = true;
+        dot1.className = 'h-1.5 w-8 rounded-full bg-primary';
+        dot2.className = 'h-1.5 w-8 rounded-full bg-primary';
+      } else if (mode === 'invalid') {
+        stepPassword.hidden = true;
+        stepTotp.hidden = false;
+        totpErr.hidden = false;
+        inputTotp.value = '482910';
+        dot1.className = 'h-1.5 w-8 rounded-full bg-primary';
+        dot2.className = 'h-1.5 w-8 rounded-full bg-error';
+      }
+
+      document.querySelectorAll('.auth-tab').forEach(btn => {
+        const active = btn.dataset.authState === mode;
+        btn.className = active
+          ? 'auth-tab px-2.5 py-1 rounded-sm font-label text-label-sm bg-primary text-on-primary cursor-pointer'
+          : 'auth-tab px-2.5 py-1 rounded-sm font-label text-label-sm text-on-surface-variant hover:text-on-surface cursor-pointer';
+      });
+    }
+
+    stepPassword.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!inputPw.value.trim()) {
+        pwErr.hidden = false;
+        return;
+      }
+      pwErr.hidden = true;
+      setAuthState('step2');
+    });
+
+    stepTotp.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = inputTotp.value.trim();
+      if (!/^\d{6}$/.test(val) || val === '482910' || val === '000000') {
+        setAuthState('invalid');
+        return;
+      }
+      totpErr.hidden = true;
+      loginSuccess.hidden = false;
+    });
+
+    document.getElementById('btn-back-password').addEventListener('click', () => setAuthState('step1'));
+    document.querySelectorAll('.auth-tab').forEach(btn => {
+      btn.addEventListener('click', () => setAuthState(btn.dataset.authState));
+    });
+  </script>
+
+
+</body></html>
