@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "The 200 answer of POST /api/v1/events. Counts, not lists of ids.",
+  "properties": {
+    "accepted": {
+      "minimum": 0,
+      "title": "Accepted",
+      "type": "integer"
+    },
+    "duplicates": {
+      "minimum": 0,
+      "title": "Duplicates",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "accepted",
+    "duplicates"
+  ],
+  "title": "EventBatchResponse",
+  "type": "object"
+}
