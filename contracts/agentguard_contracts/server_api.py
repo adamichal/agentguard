@@ -31,6 +31,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from .models import MetadataEvent
+from .models import Policy
 
 MAX_EVENTS_PER_REQUEST = 100
 
@@ -66,7 +67,11 @@ class EventBatchResponse(BaseModel):
 #     ETag       whatever the server sends is stored and echoed back unchanged by the agent. It must change exactly
 #                when Policy.policy_version changes (use the version number itself).
 #     errors     401/403 token not valid. The agent keeps the policy it has on any failure.
-#     No new body model: the 200 body is `Policy` (models.py).
+#     No new body model: the 200 body is `Policy` (models.py), named PolicyResponse below.
+
+PolicyResponse = Policy
+"""The 200 body of GET /api/v1/policy: the Policy itself, with no wrapper object. (304 has no body.)"""
+
 
 class EnrollRequest(BaseModel):
     """The request body of POST /api/v1/enroll."""
