@@ -191,10 +191,15 @@ class HybridDetector:
             self._propagate(segments, per_seg)
 
         findings: list[Finding] = []
+        ignored_terms = [t for t in policy.dictionary if t.action == Action.IGNORE]
         for seg in segments:
             hits = _resolve(per_seg[seg.segment_id])
+            # a dictionary term set to "ignore" is allowed text: no name, org or project inside it is marked
+            keep_out = [(h.start, h.end) for h in entities.dictionary_hits(seg.text, ignored_terms, ignored=True)]
             for h in sorted(hits, key=lambda h: (h.start, -h.end, h.category.value)):
                 if not _allowed(h, policy):
+                    continue
+                if h.category in IGNORABLE and any(s <= h.start and h.end <= e for s, e in keep_out):
                     continue
                 findings.append(_to_finding(seg, h, len(findings)))
         return DetectResult(findings=findings, ner_used=use_ner, ner_skipped=ner_skipped,
@@ -347,7 +352,13 @@ def _dedupe(hits: list[RawHit]) -> list[RawHit]:
     return list(best.values())
 
 
+# what a dictionary term set to "ignore" can hide; numbers with a checksum, injections and hidden text stay
+IGNORABLE = {Category.PERSON, Category.ORG, Category.LOCATION, Category.PROJECT, Category.ORG_TERM}
+
+
 def _allowed(h: RawHit, policy: Policy) -> bool:
+    if h.detector == "dictionary":
+        return True        # the term's own action decides (DictionaryTerm.action), not its category's
     rule = policy.categories.get(h.category)
     if rule is not None and (not rule.enabled or rule.action == Action.IGNORE):
         return False

@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
-from agentguard_contracts import Category, DictionaryTerm
+from agentguard_contracts import Action, Category, DictionaryTerm
 
 from engine.detect import lexicon as L
 from engine.detect.patterns import RawHit
@@ -341,11 +341,13 @@ def _dates(text: str) -> list[RawHit]:
 
 
 # ------------------------------------------------------------------ dictionary
-def dictionary_hits(text: str, terms: list[DictionaryTerm]) -> list[RawHit]:
+def dictionary_hits(text: str, terms: list[DictionaryTerm], *, ignored: bool = False) -> list[RawHit]:
+    """Hits of the org dictionary. Terms whose own action is "ignore" give no hit; with ignored=True
+    only those terms are matched (the planner and the detector leave their text alone)."""
     hits = []
     for t in terms:
         term = t.term.strip()
-        if not term:
+        if not term or (t.action == Action.IGNORE) != ignored:
             continue
         flags = re.I if term.isascii() else 0
         for m in re.finditer(rf"{PFX}(?P<t>{re.escape(term)}){WB_AFTER}", text, flags):

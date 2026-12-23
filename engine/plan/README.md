@@ -16,6 +16,9 @@ res  = PseudonymPlanner().apply_text(text, plan)                                
 | strip | strip | `""` (visible prompt injection) | no |
 | warn / ignore | — | no op (warn findings are still shown in the approval window) | — |
 
+* The action comes from `policy.categories[category]`, except for a dictionary term: it takes its own
+  `DictionaryTerm.action`, whatever its category's action is. A term set to ignore is not marked at
+  all, and no name, org, place or project inside it is marked either.
 * `HIDDEN_CONTENT` and every finding inside a hidden segment get no op when `strip_hidden` is on
   (`plan.strip_hidden = policy.strip_hidden_content`); the format adapter removes the whole segment.
 * pseudonymize on AMOUNT / DATE (no token prefix in the vault) falls back to generalize.

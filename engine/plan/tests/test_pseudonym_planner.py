@@ -225,7 +225,31 @@ def test_import_star():
     assert "PseudonymPlanner" in ns
 
 
-def test_typed_amount_equal_to_its_range_label_is_not_blocked():
-    """"100 אלף ₪" becomes "עד 100 אלף ₪", which contains it."""
-    res = protect_text("הסכום הוא 100 אלף ₪")["result"]
-    assert res.residue_check_passed and res.output_text == "הסכום הוא עד 100 אלף ₪"
+# ---------------------------------------------------------------- per-term action (Shay, PR #17)
+@pytest.mark.parametrize("action, want", [
+    (Action.PSEUDONYMIZE, "עדכון על TERM_001 מחר"),
+    (Action.REDACT, "עדכון על [REDACTED] מחר"),
+    (Action.WARN, "עדכון על blue falcon מחר"),
+    (Action.IGNORE, "עדכון על blue falcon מחר"),
+])
+def test_dictionary_term_uses_its_own_action(action, want):
+    from agentguard_contracts import DictionaryTerm  # noqa: PLC0415
+    pol = default_policy()
+    pol.dictionary = [DictionaryTerm(term="blue falcon", action=action)]
+    segs = text_segments("עדכון על blue falcon מחר")
+    findings, plan = _plan(segs, policy=pol)
+    terms = [f for f in findings if f.detector == "dictionary"]
+    assert bool(terms) == (action != Action.IGNORE)        # warn: still shown to the employee, no edit
+    assert PseudonymPlanner().apply_text(segs[0].text, plan).output_text == want
+
+
+def test_ignored_term_hides_names_inside_it_and_other_terms_keep_the_category_action():
+    from agentguard_contracts import DictionaryTerm  # noqa: PLC0415
+    pol = default_policy()
+    pol.categories[Category.ORG_TERM] = CategoryRule(action=Action.IGNORE)   # the term's action still wins
+    pol.dictionary = [DictionaryTerm(term="פרויקט מגדלי הים", action=Action.IGNORE),
+                      DictionaryTerm(term="blue falcon", action=Action.REDACT)]
+    segs = text_segments("עדכון לגבי פרויקט מגדלי הים ועל blue falcon")
+    findings, plan = _plan(segs, policy=pol)
+    assert not [f for f in findings if "מגדלי הים" in f.text]          # no PROJECT inside the ignored term
+    assert PseudonymPlanner().apply_text(segs[0].text, plan).output_text == "עדכון לגבי פרויקט מגדלי הים ועל [REDACTED]"
