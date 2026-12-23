@@ -68,6 +68,7 @@ class PageScanner:
             if fill is None or (d.get("fill_opacity") or 1) == 0:
                 continue
             self.fills.append((tuple(d["rect"]), d.get("seqno", 0), tuple(fill) == (1.0, 1.0, 1.0)))
+        self.rotated = []          # boxes of lines not written left to right; filled by glyphs()
         self._trace = {}           # rounded origin -> (render type, opacity, seqno)
         for span in page.get_texttrace():
             for ch in span["chars"]:
@@ -83,6 +84,8 @@ class PageScanner:
                 continue
             out: list[Glyph] = []
             for line in b["lines"]:
+                if line["dir"][0] < 0.99 and any(ch["c"].strip() for s in line["spans"] for ch in s["chars"]):
+                    self.rotated.append(tuple(line["bbox"]))
                 for span in line["spans"]:
                     for ch in span["chars"]:
                         g = Glyph(ch["c"], tuple(ch["bbox"]), tuple(ch["origin"]), span["size"],

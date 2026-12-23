@@ -1,4 +1,8 @@
-# agentguard_contracts — v1.1 (frozen 14.12.2026; 1.1 adds per-conversation mapping, all fields optional)
+# agentguard_contracts — v1.2 (frozen 14.12.2026; all later changes are optional fields)
+
+- 1.1 (17.12): per-conversation mapping (`pseudonym_scope="conversation"`, `mapping_retention_days`, `conversation_id` in Job and NM)
+- 1.2 (20.12): `previous_conversation_id` in nm `ScanText` / `ScanFilesBegin`: a new chat that just got its real id
+  tells the agent which temporary `new:<uuid>` it used, so its tokens carry on
 
 Shared data contracts for AgentGuard. The design doc "AgentGuard – חוזי ממשק ומדריך חיבור" explains every rule.
 

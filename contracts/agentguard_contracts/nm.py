@@ -31,6 +31,9 @@ class ScanText(Envelope):
     app: App
     text: str
     conversation_id: Optional[str] = None   # from the URL; "new:<uuid>" (per tab) before the site gives one
+    # 1.2: set ONCE, on the first message after a new chat got its real id: the "new:<uuid>" this tab used before.
+    # The agent then moves that chat's mappings to the real id (EncryptedVault.rebind_conversation).
+    previous_conversation_id: Optional[str] = None
 
 
 class FileMeta(BaseModel):
@@ -48,6 +51,7 @@ class ScanFilesBegin(Envelope):
     files: list[FileMeta]
     text: Optional[str] = None     # message typed together with the files, if any
     conversation_id: Optional[str] = None
+    previous_conversation_id: Optional[str] = None   # 1.2, same rule as ScanText
 
 
 class FileChunk(Envelope):

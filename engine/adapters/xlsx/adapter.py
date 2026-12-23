@@ -321,9 +321,6 @@ def _sync_table_columns(ws, table) -> None:
         col.name = name
 
 
-_HIDDEN_KEY = "hidden:"   # removed_values() key of a stripped hidden segment
-
-
 def _raw_pattern(value: str, key: str):
     """The same matching rules as the Word adapter's raw scan (docx/raw.py): any whitespace between
     words, any letter case; a number does not match inside a longer one (1500 is not in 15000), and a
@@ -332,7 +329,7 @@ def _raw_pattern(value: str, key: str):
     if len(value) < RAW_MIN_LEN:
         return None
     body = r"\s+".join(re.escape(word) for word in value.split(" "))
-    if key.startswith(_HIDDEN_KEY):
+    if key.startswith(doc_ops.HIDDEN_KEY):
         return re.compile(rf"(?<!\w){body}(?!\w)", re.IGNORECASE)
     return re.compile((r"(?<!\d)" if value[0].isdigit() else "") + body
                       + (r"(?!\d)" if value[-1].isdigit() else ""), re.IGNORECASE)

@@ -18,7 +18,7 @@ from lxml import etree
 
 from agentguard_contracts import EditOp, FileType, Location, UncoveredPart
 
-from . import runs as runmod
+from . import runs as runmod, unread
 from .hidden import StyleResolver, hidden_reason
 from .ns import (A_NS, ALTERNATE_CONTENT, CUSTOM_XML, DEL, FALLBACK, MOVE_FROM, P, R, R_NS,
                  SDT, SDT_CONTENT, TBL, TC, TR, TXBX_CONTENT, V_NS, has_ancestor, owned, val, w)
@@ -31,7 +31,7 @@ RT_THUMBNAIL = "http://schemas.openxmlformats.org/package/2006/relationships/met
 EP_NS = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"
 
 CORE_FIELDS = ("author", "last_modified_by", "title", "subject", "keywords", "comments",
-               "category", "content_status")
+               "category", "content_status", "identifier", "version")
 APP_FIELDS = ("Company", "Manager")
 
 
@@ -282,6 +282,7 @@ class _Walker:
         self.notes(RT_ENDNOTES, "endnote")
         self.comments()
         self.metadata()
+        unread.report(self.doc, self.walk)
         return self.walk
 
 

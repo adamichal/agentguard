@@ -1,8 +1,10 @@
 """What only the encrypted vault promises: persistence, nothing in the clear, keys, retention."""
+import multiprocessing as mp
 import sqlite3
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -139,3 +141,38 @@ def test_panel_launcher_pieces(tmp_path, monkeypatch):
 def test_restore_window_fits_the_screen(screen, size):
     from engine.vault.panel import window_size
     assert window_size(*screen) == size
+
+
+def test_restore_auto_understands_escaped_tokens(paths):
+    with open_vault(paths) as v:
+        v.pseudonym(NAME, Category.PERSON, "job:1")
+        assert v.restore_auto(r"PERSON\_001")[0].text == NAME
+
+
+def test_a_key_that_appeared_meanwhile_is_never_replaced(tmp_path, monkeypatch):
+    """Another process creates the key between our check and our write: theirs must win."""
+    path, theirs = tmp_path / "vault.key", b"k" * 32
+    real = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda self: (path.write_bytes(theirs), False)[1]
+                        if self == path else real(self))
+    assert PlainFileKeyStore(path).load_or_create() == theirs == path.read_bytes()
+    assert [p.name for p in tmp_path.iterdir()] == ["vault.key"]
+
+
+def _open_once(db, barrier, errors):
+    try:
+        barrier.wait(20)
+        EncryptedVault(Path(db), PlainFileKeyStore(Path(db).with_suffix(".key"))).close()
+    except Exception as e:  # noqa: BLE001
+        errors.put(repr(e))
+
+
+def test_processes_creating_the_vault_together_all_succeed(tmp_path):
+    ctx = mp.get_context("spawn")
+    errors, barrier = ctx.Queue(), ctx.Barrier(4)
+    ps = [ctx.Process(target=_open_once, args=(str(tmp_path / "vault.db"), barrier, errors)) for _ in range(4)]
+    for p in ps:
+        p.start()
+    for p in ps:
+        p.join(30)
+    assert errors.empty() and all(p.exitcode == 0 for p in ps)

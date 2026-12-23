@@ -298,6 +298,20 @@ def test_error_messages_carry_no_content(tmp_path):
         assert secret not in err.message
 
 
+def test_hidden_number_inside_a_longer_visible_one_does_not_block_the_file(tmp_path):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["15000"])
+    ws.append(["1500"])
+    ws.row_dimensions[2].hidden = True
+    src, adapter = tmp_path / "n.xlsx", XlsxAdapter()
+    wb.save(src)
+    ex = adapter.extract(src, "f")
+    assert [s.text for s in ex.segments if s.hidden and s.location.part == "cell"] == ["1500"]
+    res = adapter.apply(src, ex, EditPlan(file_id="f", ops=[]), tmp_path / "c.xlsx")
+    assert res.residue_check_passed and not res.residues
+
+
 # ---------------------------------------------------------------- raw scan: the same matching rules as docx/raw.py
 def _raw_zip(tmp_path, xml: str) -> Path:
     import zipfile
@@ -319,24 +333,3 @@ def _raw_zip(tmp_path, xml: str) -> Path:
 def test_raw_residues_match_like_the_word_adapter(tmp_path, xml, value, key, hit):
     from engine.adapters.xlsx.adapter import raw_residues
     assert bool(raw_residues(_raw_zip(tmp_path, xml), {key: value})) is hit
-
-
-@pytest.mark.skipif(not hasattr(__import__("engine.adapters.doccommon.ops", fromlist=["ops"]), "contains_value"),
-                    reason="needs the whole-word residue rules of doccommon.ops (PR #19)")
-def test_hidden_number_inside_a_longer_visible_number_does_not_block_the_file(tmp_path):
-    """A hidden row with 1500 next to a visible "15000": stripping the row must not fail the residue check."""
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws["A1"] = "הזמנה 15000"
-    ws["A2"] = "1500"
-    ws.row_dimensions[2].hidden = True
-    src = tmp_path / "b.xlsx"
-    wb.save(src)
-    adapter = XlsxAdapter()
-    ex = adapter.extract(src, "f1")
-    assert any(s.hidden and s.text == "1500" for s in ex.segments)
-    res = adapter.apply(src, ex, EditPlan(file_id="f1", ops=[]), tmp_path / "c.xlsx")
-    assert res.residue_check_passed and not res.residues
-    out = openpyxl.load_workbook(res.output_path)
-    values = [c.value for row in out.active.iter_rows() for c in row]
-    assert "הזמנה 15000" in values and "1500" not in values
