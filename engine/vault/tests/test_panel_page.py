@@ -18,8 +18,8 @@ global.document = { getElementById: (id) => els[id] || (els[id] = el()) };
 global.window = { location: { search: SEARCH }, addEventListener: (t, f) => { listeners[t] = f; } };
 global.setTimeout = (f) => { timers.push(f); };
 document.getElementById("restore").disabled = true;            // as in the HTML
-const state = () => ({ mock: els.mock?.style.display === "block", enabled: !els.restore.disabled,
-                       status: els.status.textContent });
+const state = () => ({ mock: els.mock?.style.display === "block", enabled: !document.getElementById("restore").disabled,
+                       status: document.getElementById("status").textContent });
 const connect = () => {
   window.pywebview = { api: { restore: async () => ({ text: "REAL", replaced: 1, unknown_tokens: [] }) } };
   listeners.pywebviewready();
