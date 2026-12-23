@@ -1,6 +1,15 @@
 ﻿"""Contracts 1.2 with the real encrypted vault: a new chat's tokens carry on once it has its real id."""
+import importlib.util
+from pathlib import Path
+
 from agent.nm_relay.session import NmSession
-from tests.e2e.test_agent_engine import VALID_ID, make_service
+
+# Loaded by file path, not as `tests.e2e...`: another folder in the repo (server/reporter/tests) is also a package called
+# `tests`, and running everything together made `from tests.e2e...` fail with "No module named 'tests.e2e'".
+_spec = importlib.util.spec_from_file_location("e2e_agent_engine_helpers", Path(__file__).with_name("test_agent_engine.py"))
+_helpers = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_helpers)
+VALID_ID, make_service = _helpers.VALID_ID, _helpers.make_service
 
 OTHER_ID = "987654324"
 
