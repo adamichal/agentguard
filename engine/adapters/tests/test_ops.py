@@ -1,3 +1,5 @@
+import pytest
+
 from agentguard_contracts import (Coverage, EditOp, EditPlan, ExtractResult, FileType, Location,
                                   Segment)
 from engine.adapters.doccommon import ops
@@ -91,3 +93,39 @@ def test_hidden_value_inside_a_longer_visible_one_is_neither_excused_nor_a_resid
     assert removed == {"hidden:f1:1": "1500"}
     assert not ops.find_residues([_seg(0, "15000")], removed)
     assert ops.find_residues([_seg(0, "15000"), _seg(1, "1500", True)], removed)      # the strip failed
+
+
+# ---------------------------------------------------------------- a replaced value: left in, or part of something else?
+@pytest.mark.parametrize("value,text", [
+    ("דני כהן", "נמסר לדני כהן אתמול"), ("דני כהן", "(דני כהן)"), ("דני כהן", "דני  כהן,"),
+    ("כהן", "לכהן"), ("כהן", "ושלכהן."), ("כהן", 'עו"ד כהן-לוי'), ("כהן", "כהן_חוזה"), ("כהן", "כהן2"),
+    ("Tal", "by Tal."), ("dana@alpha.co.il", "mailto:dana@alpha.co.il?x"),
+    ("1500", "סכום:1500."), ("1500", "1500₪"), ("1500", "(1500)"), ("1500", "2000,1500,900"), ("1500", "1500.75"),
+    ("1500", "ID1500"), ("1,500 ₪", "רק 1,500 ₪."), ("1,500", "1,500, ועוד"), ("500", "500-600"),
+    ("050-1234567", "טל:050-1234567,"), ("123456782", 'ת"ז123456782'), ("123456782", "0123456782"),
+    ("4580123412341234", "00458012341234123400"), ("הרצל 12", "ברחוב הרצל 12, תל אביב"),
+])
+def test_a_real_leak_is_still_caught(value, text):
+    removed = {"op-1": value}
+    assert ops.find_residues([_seg(0, text)], removed)
+
+
+@pytest.mark.parametrize("value,text", [
+    ("1500", "15000"), ("1500", "11500"), ("1500", "215003"), ("1,500", "11,500"), ("1,500", "1,500,000"),
+    ("1,500 ₪", "11,500 ₪"), ("500", "1,500"), ("500", "500,000"), ("הרצל 1", "הרצל 12"),
+    ("לוי", "העניין תלוי ועומד"), ("רון", "אחרון"), ("Tal", "Talent"),
+])
+def test_part_of_a_longer_number_or_word_does_not_block(value, text):
+    assert not ops.find_residues([_seg(0, text)], {"op-1": value})
+
+
+def test_amount_that_the_range_label_repeats_does_not_block_but_other_values_do():
+    text = "שילם 100 אלף ₪ לדני כהן"
+    amount = op(1, "f1:0", 5, 14, "עד 100 אלף ₪", "generalize")
+    name = op(2, "f1:0", 16, 23, "PERSON_001", "pseudonymize")
+    assert (text[5:14], text[16:23]) == ("100 אלף ₪", "דני כהן")
+    ex = ExtractResult(file_id="f1", file_type=FileType.DOCX, coverage=Coverage(status="full"), segments=[_seg(0, text)])
+    assert ops.removed_values(ex, EditPlan(file_id="f1", ops=[amount, name]), [amount, name]) == {"op-2": "דני כהן"}
+    # a token that repeats the value (an employee's edit) excuses nothing
+    edited = op(2, "f1:0", 16, 23, "דני כהן", "pseudonymize")
+    assert "op-2" in ops.removed_values(ex, EditPlan(file_id="f1", ops=[edited]), [edited])

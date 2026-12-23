@@ -217,7 +217,8 @@ class PseudonymPlanner:
         clean, check, _ = doc_ops.apply_to_segments([seg], plan)
         out = clean[0].text if clean else ""
         applied = [op.op_id for op in check.ok_ops]
-        removed = {op.op_id: text[op.start:op.end] for op in check.ok_ops}
+        removed = {op.op_id: text[op.start:op.end] for op in check.ok_ops
+                   if not doc_ops.is_published(text[op.start:op.end], check.ok_ops)}
         residues = doc_ops.find_residues(clean, removed) if clean else []
         failed = sorted(set(check.failed) | set(foreign))
         return ApplyResult(file_id=plan.file_id, output_text=out, applied_op_ids=applied,
