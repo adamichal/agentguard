@@ -135,3 +135,13 @@ detector/planner/xlsx from Agam; the five protocol additions from Shai.
 - Desktop: no conversation id exists, so `conversation_for()` uses the constant `desktop:<app>` (see KNOWN_GAPS row 9).
 - Tests: `agent/tests/test_conversation_rebind.py` (spy vault, 11 cases) and `tests/e2e/test_new_chat_rebind.py` (real encrypted vault: tokens and restore carry over; old extension without the field starts again).
 - Needs Shai's extension to send `conversation_id` (`new:<uuid>` per tab) and `previous_conversation_id` once.
+
+## 7. Contract approvals by May (decision log)
+
+| Date | Change | PR | Decision |
+|---|---|---|---|
+| 23.12 | Contracts 1.2: optional `previous_conversation_id` in `scan_text` / `scan_files_begin` | #14 (Michal) | Approved by May; merged. Agent side in section 6. |
+| 23.12 | New `contracts/agentguard_contracts/server_api.py` (`EventBatch`, `EventBatchResponse`, enroll/policy description) | #16 (Shai) | Approved by May for the agent (only adds models, changes nothing that exists; it matches `agent/pipeline/enroll.py` and `policy.py`). Condition: also export `EnrollRequest`, `EnrollResponse`, `PolicyResponse` in `__init__.py` and `export_schemas.py`. |
+
+The agent will switch from `JsonlReporter` to Shai's `QueuedReporter` (`server/reporter`, package `agentguard_reporter`) once #16 is merged: device token read on every call, `close(flush_timeout=3)` on exit, `on_auth_failed` shown in the tray, queue file kept on reinstall, package bundled in the installer.
+
