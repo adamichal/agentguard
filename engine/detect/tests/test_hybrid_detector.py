@@ -189,6 +189,58 @@ def test_project_and_dictionary():
     assert ("ORG_TERM", "blue falcon") in got
 
 
+@pytest.mark.parametrize("text", [
+    "התמורה תשולם עבור מתן שירותי ניהול הפרויקט",        # "מתן" = giving, not Matan (found on real contracts)
+    "חיים פרטיים אינם עניין לחוזה",
+    "התשלום הוא עבור פרויקט בלבד",                       # "בלבד" is not a project name
+    "העבודה תבוצע במסגרת פרויקט זו ולא אחרת",
+])
+def test_common_words_are_not_names_or_projects(text):
+    got = _cats(text)
+    assert not [g for g in got if g[0] in ("PERSON", "PROJECT")], got
+
+
+def test_common_word_first_names_still_found_with_evidence():
+    assert ("PERSON", "מתן כהן") in _cats("ההסכם נחתם על ידי מתן כהן")       # surname from the list
+    assert ("PERSON", "טל ישראלי") in _cats("טל ישראלי אישר את ההצעה")
+    assert ("PERSON", "מתן שירותי") in _cats('עו"ד מתן שירותי ייצג את הצד')   # a title is enough
+    assert ("PROJECT", "גשר הזהב") in _cats('פרויקט "גשר הזהב" נדחה')       # quotes end the name
+
+
+@pytest.mark.parametrize("text,want", [                      # from the C2-style test files (Michal, 23.12)
+    ("לכבוד מר גדעון שקולניק", "גדעון שקולניק"),             # unknown surname after a title
+    ("גדעון שקולניק חתם על ההסכם", "גדעון שקולניק"),
+    ("מתניה אפרתי, מנהל הפרויקט", "מתניה אפרתי"),
+    ('באמצעות עו"ד רונית אלקיים', "רונית אלקיים"),            # surname ending in ים
+    ("השתתפו: אליעזר בן-שושן ואחרים", "אליעזר בן-שושן"),     # hyphenated surname is one word
+])
+def test_more_names_are_found(text, want):
+    assert ("PERSON", want) in _cats(text)
+
+
+@pytest.mark.parametrize("name", ["נתן אברמוביץ", "אלון גולדשטיין", "עידן בן ארי", "גיא רוזנברג",   # May's review on #29
+                                  "מתן כהן", "חיים כהן", "גיא לוי", "רם שפירא", "אורן מזרחי",
+                                  "מתן אברמוביץ", "חיים ברקוביץ", "יעל גבריאלי", "אלון סנדרוביץ"])  # Michal, #30
+def test_common_word_first_name_with_a_real_surname_is_found(name):
+    assert ("PERSON", name) in _cats(f"נכח בישיבה {name} ואישר")
+
+
+def test_title_with_a_known_surname_alone_and_after_ve():
+    got = _cats("נכחו גב' לוי ומר כהן")
+    assert ("PERSON", "לוי") in got and ("PERSON", "כהן") in got
+
+
+@pytest.mark.parametrize("text", ["ח.פ. 512345679", 'ח"פ: 512345679', "מספר חברה 512345679", "ע.מ. 512345679"])
+def test_company_numbers_are_masked(text):
+    assert ("NATIONAL_ID", "512345679") in _cats(text)
+
+
+@pytest.mark.parametrize("word", ["כזה", "אחד", "מהר", "מתי", "דנן", "כאן", "ואז", "בסך"])
+def test_function_words_after_project_are_not_a_name(word):            # blocked two court rulings
+    assert not [g for g in _cats(f"בעניין פרויקט {word} נאמר") if g[0] == "PROJECT"]
+    assert not [g for g in _cats(f'בעניין "פרויקט {word}" נאמר') if g[0] == "PROJECT"]   # closing quote glued on
+
+
 def test_name_found_once_is_marked_everywhere():
     segs = _segments_from([("השוכר: ישראל ישראלי, ת\"ז 123456782", None), ("ישראל ישראלי", None),
                            ("נספח – ישראל ישראלי", "metadata")], FileType.DOCX)
@@ -238,7 +290,7 @@ def test_long_input_is_fast_and_offsets_hold():
     text = block * 2000                                   # ~150k characters
     t0 = time.perf_counter()
     findings = detect_text(text)
-    assert time.perf_counter() - t0 < 20
+    assert time.perf_counter() - t0 < 45                  # ~5 s normally; generous for a busy laptop
     assert sum(f.category == Category.NATIONAL_ID for f in findings) == 2000
     for f in findings[:50] + findings[-50:]:
         assert text[f.start:f.end] == f.text

@@ -59,6 +59,7 @@ class Slot:
     hidden_reason: str | None
     set_text: Callable[[str], None]     # write a new value for this slot
     clear: Callable[[], None]           # remove the slot's content (strip hidden)
+    number_cell: tuple[str, str] | None = None   # (sheet, coordinate) of a cell whose value is a number
 
 
 def _is_white(cell) -> bool:
@@ -127,7 +128,8 @@ def walk(wb) -> _Walk:
                     w.slots.append(Slot(text, Location(file_type=FileType.XLSX, sheet=ws.title,
                                                        cell=cell.coordinate,
                                                        part="formula" if is_formula else "cell"),
-                                        reason is not None, reason, set_, clear))
+                                        reason is not None, reason, set_, clear,
+                                        (ws.title, cell.coordinate) if not isinstance(v, str) else None))
                 if cell.comment is not None and cell.comment.text.strip():
                     def set_c(new, cell=cell):
                         from openpyxl.comments import Comment  # noqa: PLC0415
@@ -354,6 +356,64 @@ def raw_residues(path: Path, removed: dict[str, str]):
     return found
 
 
+DERIVED_LABEL = "סכום מוסתר"   # a formula computed from amounts that were generalized away
+
+
+def _formula_refs(formula: str, sheet: str):
+    """(sheet, min_col, min_row, max_col, max_row) for every cell or range a formula reads.
+    None in a bound means a whole column or row (A:A, 3:3)."""
+    from openpyxl.formula import Tokenizer  # noqa: PLC0415
+    from openpyxl.utils.cell import range_boundaries  # noqa: PLC0415
+    try:
+        tokens = Tokenizer(formula).items
+    except Exception:
+        return
+    for tok in tokens:
+        if tok.type != "OPERAND" or tok.subtype != "RANGE":
+            continue
+        ref, where = tok.value, sheet
+        if "!" in ref:
+            where, ref = ref.rsplit("!", 1)
+            where = where.strip("'").replace("''", "'")
+        try:
+            yield (where, *range_boundaries(ref.replace("$", "")))
+        except Exception:
+            continue                                   # a defined name or a table reference
+
+
+def _hide_dependent_formulas(wb, changed: set[tuple[str, str]]) -> int:
+    """A number that became text ("עד 100 אלף ₪") breaks every formula that adds it up: SUM gives 0,
+    AVERAGE an error. Those totals are sensitive too, so each formula that reads a changed cell, directly
+    or through another formula, is replaced by DERIVED_LABEL. Returns how many were replaced."""
+    from openpyxl.utils.cell import coordinate_to_tuple  # noqa: PLC0415
+    if not changed:
+        return 0
+    formulas = [(ws.title, c) for ws in wb.worksheets for row in ws.iter_rows() for c in row
+                if isinstance(c.value, str) and c.value.startswith("=")]
+    pos = {}
+    for sheet, coord in changed:
+        r, c = coordinate_to_tuple(coord)
+        pos.setdefault(sheet, set()).add((r, c))
+
+    def reads_changed(sheet, cell) -> bool:
+        for where, c1, r1, c2, r2 in _formula_refs(cell.value, sheet):
+            for r, c in pos.get(where, ()):
+                if (c1 is None or c1 <= c <= c2) and (r1 is None or r1 <= r <= r2):
+                    return True
+        return False
+
+    replaced, grew = 0, True
+    while grew:                                        # totals of totals: repeat until nothing changes
+        grew = False
+        for sheet, cell in formulas:
+            if isinstance(cell.value, str) and cell.value.startswith("=") and reads_changed(sheet, cell):
+                cell.value = DERIVED_LABEL
+                pos.setdefault(sheet, set()).add((cell.row, cell.column))
+                replaced += 1
+                grew = True
+    return replaced
+
+
 def _quote(name: str) -> str:
     return "'" + name.replace("'", "''") + "'"
 
@@ -475,6 +535,7 @@ class XlsxAdapter:
         hidden_removed = 0
         hidden_sheets = 0
         renames: list[tuple[Slot, str]] = []
+        now_text: set[tuple[str, str]] = set()      # number cells that the plan turned into text
         for (sid, slot), seg in zip(numbered, extract.segments):
             if seg.hidden and plan.strip_hidden:
                 hidden_removed += 1
@@ -491,6 +552,9 @@ class XlsxAdapter:
                     renames.append((slot, new))
                 else:
                     slot.set_text(new)
+                    if slot.number_cell:
+                        now_text.add(slot.number_cell)
+        _hide_dependent_formulas(wb, now_text)       # totals of generalized amounts become a label
         hidden_ws = [ws for ws in wb.worksheets if ws.sheet_state in ("hidden", "veryHidden")] \
             if plan.strip_hidden else []
         unreferenced = {id(ws) for ws in hidden_ws if not _is_referenced(wb, ws)}

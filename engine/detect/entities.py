@@ -43,7 +43,7 @@ def _strip_prefix(word: str, known: set[str]) -> str | None:
 
 
 # ------------------------------------------------------------------ PERSON
-_TOKEN_RE = re.compile(rf"{HW}|[A-Za-z][A-Za-z'\-\.]*|\d+|[^\s]")
+_TOKEN_RE = re.compile(rf"{HWH}|[A-Za-z][A-Za-z'\-\.]*|\d+|[^\s]")   # HWH: בן-שושן is one word
 
 
 def _tokens(text: str):
@@ -70,6 +70,23 @@ def _strong_surname_he(tok: str) -> bool:
     return tok in L.SURNAMES_HE or (len(tok) >= 4 and tok.endswith("י") and tok not in L.STOP_HE)
 
 
+# surname endings that ordinary Hebrew words do not have: אברמוביץ, גולדשטיין, פרידמן, קוזלובסקי, רוזנברג
+_SURNAME_ENDINGS = ("וביץ", "ביץ'", "ביץ", "וויץ", "סקי", "צקי", "שטיין", "שטין", "ברג", "בורג", "מן", "מאן",
+                    "פלד", "ייב", "יאן", "ידזה", "שווילי", "בך", "באום", "ולד", "פלר", "וב")
+
+
+_SURNAME_PARTICLES = {"בן", "בר", "אבו", "אבן", "בית"}           # first part of a two-word surname
+
+
+def _known_surname_he(tok: str) -> bool:
+    """For a first name that is also a common word ("מתן", "אלון"): a surname from the list, or one with a
+    surname-only ending. "שירותי" and "פרטיים" are neither, "גולדשטיין" and "אברמוביץ" are."""
+    if tok in L.SURNAMES_HE or (len(tok) >= 4 and tok.endswith(_SURNAME_ENDINGS) and tok not in L.STOP_HE):
+        return True
+    # a surname made of a name + י: גבריאלי, אברהמי, דודי ("שירותי" is not: "שירות" is no name)
+    return len(tok) >= 4 and tok.endswith("י") and (tok[:-1] in L.FIRST_NAMES_HE or tok[:-1] in L.SURNAMES_HE)
+
+
 def _persons(text: str) -> list[RawHit]:
     hits: list[RawHit] = []
     toks = _tokens(text)
@@ -83,8 +100,8 @@ def _persons(text: str) -> list[RawHit]:
             start = e - len(first)
             j, end, parts = i + 1, e, 1
             while j < n and parts < 3 and _surname_like_he(toks[j][0]) and toks[j][1] - end <= 1:
-                if parts == 2 and not _strong_surname_he(toks[j][0]):
-                    break                                    # 3rd word only if it looks like a surname
+                if parts == 2 and not _strong_surname_he(toks[j][0]) and toks[j - 1][0] not in _SURNAME_PARTICLES:
+                    break                                    # 3rd word only if it looks like a surname (or בן ארי)
                 end = toks[j][2]
                 parts += 1
                 j += 1
@@ -93,7 +110,11 @@ def _persons(text: str) -> list[RawHit]:
                 prev2 = toks[i - 2][0] if i > 1 else ""
                 context = prev in L.TITLES_HE or prev.rstrip(":") in L.ROLE_WORDS_HE \
                     or (prev == ":" and prev2 in L.ROLE_WORDS_HE)
-                if first in L.AMBIGUOUS_FIRST_HE and not context and not _strong_surname_he(toks[i + 1][0]):
+                # a first name that is also a common word ("מתן שירותי", "חיים פרטיים") needs a title, a role
+                # word or a surname from the list: a surname-looking word alone is not enough
+                compound = parts == 3 and toks[i + 1][0] in _SURNAME_PARTICLES     # עידן בן ארי
+                if first in L.AMBIGUOUS_FIRST_HE and not context and not compound \
+                        and not _known_surname_he(toks[i + 1][0]):
                     continue
                 conf = 0.85 if context else 0.75
                 hits.append(RawHit(start, end, Category.PERSON, conf, "rules", "first name + surname"))
@@ -110,6 +131,28 @@ def _persons(text: str) -> list[RawHit]:
                 if parts >= 2:
                     conf = 0.85 if prev in L.TITLES_EN else 0.75
                     hits.append(RawHit(s, end, Category.PERSON, conf, "rules", "english name"))
+
+    # "<title> Name Surname" even with an unknown first name or a surname the lists do not know:
+    # מר גדעון שקולניק, עו"ד רונית אלקיים, ד"ר מתניה אפרתי
+    titles = _alt(L.TITLES_HE)
+    for m in re.finditer(rf"(?:^|(?<=[\s(,]))ו?(?:{titles})\s+(?=(?P<n>{HW}(?:\s+{HWH}){{0,2}}))", text):
+        words = list(re.finditer(HWH, m.group("n")))
+        keep = []
+        for w in words:
+            word = w.group(0)
+            if word in L.STOP_HE or (keep and word.startswith("ה")) or _strip_prefix(word, set(L.TITLES_HE)):
+                break
+            if len(keep) == 2 and not _strong_surname_he(word):
+                break
+            keep.append(w)
+        if keep and keep[0].group(0).startswith("ה"):
+            continue
+        if len(keep) >= 2:
+            hits.append(RawHit(m.start("n"), m.start("n") + keep[-1].end(), Category.PERSON, 0.85, "rules",
+                               "title + name"))
+        elif keep and keep[0].group(0) in L.SURNAMES_HE:                 # "מר כהן"
+            hits.append(RawHit(m.start("n"), m.start("n") + keep[0].end(), Category.PERSON, 0.8, "rules",
+                               "title + surname"))
 
     # "<role>: Name Surname" and "Name Surname, ת"ז" even with an unknown first name
     role = _alt(L.ROLE_WORDS_HE)
@@ -219,14 +262,18 @@ def _locations(text: str) -> list[RawHit]:
 def _projects(text: str) -> list[RawHit]:
     hits: list[RawHit] = []
     words = _alt(L.PROJECT_WORDS)
-    stop = set(L.STOP_HE) | {"נספח", "סעיף", "שלב", "מס'", "החדש", "הזה", "זה"}
+    stop = set(L.STOP_HE) | L.PROJECT_STOP_HE | {"נספח", "סעיף", "שלב", "מס'", "החדש", "הזה", "זה"}
     for m in re.finditer(rf"{PFX}(?:{words})\s+(?P<n>(?:{HW}|\"[^\"]{{2,30}}\"|“[^”]{{2,30}}”)(?:\s+{HW}){{0,1}}"
                          rf"|{EW}(?:\s+{EW}){{0,2}})", text):
         name = m.group("n")
+        quoted = re.match(r'"[^"]{2,30}"|“[^”]{2,30}”', name)
+        if quoted:
+            name = quoted.group(0)                         # 'פרויקט "גשר הזהב" נדחה' -> גשר הזהב
         parts = name.split()
-        while parts and (parts[-1] in stop or set(parts[-1]) <= set(L.HEB_PREFIXES)):
+        bare = lambda w: w.strip(GERESH + "“”,.;:")      # noqa: E731  'פרויקט דנן"' -> דנן
+        while parts and (bare(parts[-1]) in stop or set(bare(parts[-1])) <= set(L.HEB_PREFIXES)):
             parts.pop()
-        if not parts or parts[0] in stop or parts[0].startswith("ה") and len(parts) == 1:
+        if not parts or bare(parts[0]) in stop or parts[0].startswith("ה") and len(parts) == 1:
             continue
         name = " ".join(parts).strip('"“”')
         s = text.find(name, m.start("n"))

@@ -33,8 +33,10 @@ left in a part the adapter does not read makes the check fail instead of pass.
 Error messages carry no content (no path, no file text): only the error type.
 
 **Supported vs not**: formulas keep working when their inputs are not edited. When an input is
-generalized (an amount becomes "עד 100 אלף ₪") the formula is kept but its result changes, by design,
-the real number must not leave the computer. Not handled yet: images (no OCR), external links, macros (.xlsm), .xls.
+generalized (an amount becomes "עד 100 אלף ₪"), every formula that reads it, directly or through
+another formula (a total, an average, a summary sheet), is replaced by the text "סכום מוסתר". Otherwise
+SUM would show 0 and AVERAGE an error, and a total of real salaries is as sensitive as the salaries.
+Rounding the number instead was rejected: a round salary (15,000) would stay exactly the same. Not handled yet: images (no OCR), external links, macros (.xlsm), .xls.
 
 **Fixtures** (`engine/adapters/xlsx/tests/make_xlsx_fixtures.py` rebuilds them):
 `fixtures/salary_report.xlsx` (IDs, salaries, formulas, hidden column, comment, author),
