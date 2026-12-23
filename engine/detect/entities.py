@@ -62,6 +62,8 @@ def _surname_like_he(tok: str) -> bool:
         return True
     return (_is_he(tok) and len(tok) >= 2 and tok not in L.STOP_HE
             and not tok.startswith("ה") and not tok.endswith(("ים", "ות"))
+            # "וזמן", "ובעיר", "מלהתקשר": a word with prefixes glued on, not a surname (ווקנין, ויצמן are)
+            and not (tok[0] == "ו" and tok[1] in "בהלמכש") and not tok.startswith(("מלה", "לה"))
             and _strip_prefix(tok, _CITY_FIRST_WORDS) is None)
 
 
@@ -81,7 +83,9 @@ _SURNAME_PARTICLES = {"בן", "בר", "אבו", "אבן", "בית"}           # 
 def _known_surname_he(tok: str) -> bool:
     """For a first name that is also a common word ("מתן", "אלון"): a surname from the list, or one with a
     surname-only ending. "שירותי" and "פרטיים" are neither, "גולדשטיין" and "אברמוביץ" are."""
-    if tok in L.SURNAMES_HE or (len(tok) >= 4 and tok.endswith(_SURNAME_ENDINGS) and tok not in L.STOP_HE):
+    glued = tok[0] == "ו" and tok[1] not in "וי"                 # "וזמן" is "and time", ווקנין is a surname
+    if tok in L.SURNAMES_HE or (len(tok) >= 4 and tok.endswith(_SURNAME_ENDINGS) and tok not in L.STOP_HE
+                                and not glued):
         return True
     # a surname made of a name + י: גבריאלי, אברהמי, דודי ("שירותי" is not: "שירות" is no name)
     return len(tok) >= 4 and tok.endswith("י") and (tok[:-1] in L.FIRST_NAMES_HE or tok[:-1] in L.SURNAMES_HE)
@@ -181,7 +185,7 @@ _ORG_SUF_EN = _alt(L.ORG_SUFFIXES_EN)
 def _orgs(text: str) -> list[RawHit]:
     hits: list[RawHit] = []
     # Hebrew: up to 3 words before בע"מ, cut at a break word or a "חברת"-like head
-    for m in re.finditer(rf"(?P<n>(?:{HWH}\s+){{1,3}})(?P<suf>{_ORG_SUF_HE})(?![{H}])", text):
+    for m in re.finditer(rf"(?P<n>(?:{HWH}\s+){{1,3}})(?P<suf>{_ORG_SUF_HE})(?![{H}{GERESH}])", text):   # not "בעמ' 5" (page)
         words = list(re.finditer(HWH, m.group("n")))
         keep = []
         for w in reversed(words):
@@ -214,8 +218,8 @@ def _orgs(text: str) -> list[RawHit]:
         words = m.group("n").split()
         while words and (words[-1] in L.STOP_HE or words[-1] in L.ORG_BREAK_HE):
             words.pop()
-        if not words or words[0] in L.STOP_HE:
-            continue
+        if not words or words[0] in L.STOP_HE or words[0] in L.ORG_GENERIC_HE:
+            continue                                       # "חברת חשמל", "חברת ביטוח": a kind of company
         if m.group("h") in ("חברת", "קבוצת", "עמותת") and words[0].startswith("ה"):
             continue                                       # "חברת הביטוח" = a generic noun
         name = " ".join(words)
@@ -239,6 +243,8 @@ def _locations(text: str) -> list[RawHit]:
     # address with no street word: "NAME NUMBER, CITY" / "NAME NUMBER CITY"
     for m in re.finditer(rf"(?:^|(?<=[\s,]))(?P<a>{HW}(?:\s+{HW})?\s+\d{{1,4}}\s*,?\s*(?:{_CITY_HE})){WB_AFTER}", text):
         words = m.group("a").split()
+        if words[-1] in L.CITY_WORDS_HE:
+            continue                                       # "תקרתי 360 מעלות"
         s = m.start("a")
         if _strip_prefix(words[0], set(L.STREET_WORDS_HE)):     # "מרחוב הרצל 10 ..." -> "הרצל 10 ..."
             if len(words) < 4:
@@ -247,7 +253,13 @@ def _locations(text: str) -> list[RawHit]:
         elif words[0] in L.STOP_HE:
             continue
         hits.append(RawHit(s, m.end("a"), Category.LOCATION, 0.8, "rules", "name number city"))
+    # a named station, junction or interchange: תחנת הגפן, מחלף הקריות (not תחנת הדלק, צומת הדרכים)
+    for m in re.finditer(rf"{PFX}(?P<a>(?:{_alt(L.PLACE_HEADS_HE)})\s+ה{HW}){WB_AFTER}", text):
+        if m.group("a").split()[1] not in L.PLACE_GENERIC_HE:
+            hits.append(RawHit(m.start("a"), m.end("a"), Category.LOCATION, 0.7, "rules", "named station"))
     for m in re.finditer(rf"{PFX}(?P<c>{_CITY_HE}){WB_AFTER}", text):
+        if m.group("c") in L.CITY_WORDS_HE and re.search(r"\d\s*$", text[:m.start()]):
+            continue                                       # "360 מעלות" are degrees, not the town
         if m.group("c") in L.STREET_WORDS_HE and re.match(rf"\s+{HW}\s+\d", text[m.end():]):
             continue                                       # "שדרות רוטשילד 45" is a street, not the city
         hits.append(RawHit(m.start("c"), m.end("c"), Category.LOCATION, 0.75, "rules", "city"))
@@ -275,6 +287,12 @@ def _projects(text: str) -> list[RawHit]:
             parts.pop()
         if not parts or bare(parts[0]) in stop or parts[0].startswith("ה") and len(parts) == 1:
             continue
+        if not quoted and _is_he(parts[0]):
+            # an unquoted Hebrew name is "X ה-Y" (שער הנגב, מגדלי הים): one word after "פרויקט" is almost
+            # always an ordinary word in contracts (כאמור, במשך, עבודה, בינוי). Single names: quotes or dictionary
+            if len(parts) != 2 or not parts[1].startswith("ה") or len(parts[1]) < 3 \
+                    or parts[0][0] == "ו" or parts[0] in L.PROJECT_HEAD_STOP_HE:
+                continue
         name = " ".join(parts).strip('"“”')
         s = text.find(name, m.start("n"))
         hits.append(RawHit(s, s + len(name), Category.PROJECT, 0.75, "rules", "project + name"))

@@ -396,3 +396,55 @@ def test_ner_is_skipped_on_long_items(caplog):
 def test_detect_with_info_without_model():
     info = HybridDetector(use_ner=False).detect_with_info(text_segments("דנה לוי"), default_policy())
     assert not info.ner_used and not info.ner_skipped and info.findings
+
+
+# ---- C2 corpus (23.12): words after "פרויקט", kinds of company, degrees, named stations
+@pytest.mark.parametrize("text", [
+    "העבודה תבוצע במסגרת פרויקט עבודה זה",
+    "בהתאם לפרויקט כאמור בסעיף 4",
+    "המזמין רשאי להפסיק את הפרויקט במשך תקופה",
+    "פרטי פרויקט ופרטי התקשרות",
+    "פרויקט משרד השיכון באזור",
+    "פרויקט בינוי מוסדות",
+])
+def test_ordinary_words_after_project_are_not_a_name(text):
+    assert not [g for g in _cats(text) if g[0] == "PROJECT"], _cats(text)
+
+
+def test_two_word_and_quoted_project_names_are_still_found():
+    assert ("PROJECT", "שער הנגב") in _cats("פרויקט שער הנגב – נספח א'")
+    assert ("PROJECT", "קו הענבר") in _cats('פרויקט "קו הענבר" - מקטע דרום')
+
+
+@pytest.mark.parametrize("text", ["חברת חשמל תחבר את האתר", "פוליסה של חברת ביטוח מוכרת", "חברת בקרה חיצונית"])
+def test_kind_of_company_is_not_an_org(text):
+    assert not [g for g in _cats(text) if g[0] == "ORG"], _cats(text)
+
+
+def test_degrees_are_not_the_town_and_pages_are_not_a_company():
+    assert not [g for g in _cats("גלאי פסיבי תקרתי 360 מעלות") if g[0] == "LOCATION"]
+    assert ("LOCATION", "מעלות") in _cats("הפרויקט בעיר מעלות")
+    assert not [g for g in _cats("סכום מחירי הפריטים בעמ' 5") if g[0] == "ORG"]
+
+
+def test_named_station_is_a_place():
+    assert ("LOCATION", "תחנת הגפן") in _cats("הבדיקה נעשתה ליד תחנת הגפן")
+    assert not [g for g in _cats("ליד תחנת הדלק") if g[0] == "LOCATION"]
+
+
+@pytest.mark.parametrize("text", ["שלמה את החשבון", "לאה קיבלה"])
+def test_common_word_first_names_alone_are_not_people(text):
+    assert not [g for g in _cats(text) if g[0] == "PERSON"], _cats(text)
+
+
+@pytest.mark.parametrize("text", ["מיכל דלק יומי", "דוד חשמלי בגג", "נמסר אליה בקשר לכך", "שירה לפעולה",
+                                  "רות וזמן", "המציע נועה מלהתקשר", "אושרת מערכת"])
+def test_common_words_after_a_first_name_are_not_people(text):
+    assert not [g for g in _cats(text) if g[0] == "PERSON"], _cats(text)
+
+
+def test_these_first_names_with_a_surname_are_still_found():
+    for text, name in [("מיכל לוי חתמה", "מיכל לוי"), ("עו\"ד דוד ברקוביץ", "דוד ברקוביץ"),
+                       ("יוסף מזרחי הגיש", "יוסף מזרחי"), ("רות ויצמן הגישה", "רות ויצמן"),
+                       ("תהילה ורדימון חתמה", "תהילה ורדימון")]:          # a surname that starts with ו
+        assert ("PERSON", name) in _cats(text), (text, _cats(text))
