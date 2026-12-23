@@ -43,7 +43,7 @@ The court rulings name real people. They were used for local testing only. Their
 
 Both were tested together on `main`, with all 17 files. #29 was tested at `63f15a4`. Engine, contract and integration tests: 352 passed, 3 skipped (Linux).
 
-- **#28 (PDF price tables): safe to merge before the demo.** The bid PDF is now correct: every price is replaced and the quantities stay.
+- **#28 (PDF price tables): merged to `main` on 23.12, after the run in the tables above.** The bid PDF is now correct: every price is replaced and the quantities stay.
 - **#29 (detector): can be merged before the demo, with one known trade-off.**
   - It now finds all the names listed below, and company numbers with a valid check digit.
   - Ruling 21879-07-19 now gets a clean copy.
@@ -63,7 +63,7 @@ Both were tested together on `main`, with all 17 files. #29 was tested at `63f15
 - A replaced price becomes text, so formulas that use it stop working. `fixtures/salary_report.xlsx` has the same problem.
 
 **Michal, PDF adapter**
-- Price tables: fixed in PR #28. Until it is merged, do not show a PDF with quantities and prices side by side.
+- Price tables: fixed in PR #28, which is merged.
 
 **May**
 - Rebuild the installer after the last merge before the demo.
