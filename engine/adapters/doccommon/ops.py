@@ -9,9 +9,16 @@ Rules this module enforces (proposed as contract clarifications, see CONTRACT_NO
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from agentguard_contracts import Action, EditOp, EditPlan, ExtractResult, Segment
+
+LONG_NUMBER = 9
+_LETTER = r"[^\W\d_]"
+_PREFIX = "[ובכלמשה]"             # Hebrew letters written glued to the next word, up to three
+_WORD_START = "(?:" + "|".join(rf"(?<=(?<!{_LETTER}){_PREFIX * n})" for n in range(4)) + ")"
+HIDDEN_KEY = "hidden:"          # prefix of the removed_values() key of a stripped hidden segment
 
 
 @dataclass
@@ -84,18 +91,67 @@ def removed_values(extract: ExtractResult, plan: EditPlan, applied: list[EditOp]
     """op_id -> original text that must NOT survive in the clean copy (residue check input).
 
     Values of hidden segments that were stripped are reported under the key 'hidden:<segment_id>'.
+    A hidden value that the clean copy also shows as visible text (a title property equal to the
+    heading, a bookmark, a comment that quotes one word) is left out: it is there on purpose, and
+    counting it as a residue would block a valid file. So is a value that a generalization writes.
     """
     by_id = {s.segment_id: s for s in extract.segments}
     vals = {op.op_id: by_id[op.segment_id].text[op.start:op.end] for op in applied}
+    vals = {op_id: value for op_id, value in vals.items() if value.strip() and not is_published(value, applied)}
     if plan.strip_hidden:
+        by_seg: dict[str, list[EditOp]] = {}
+        for op in applied:
+            by_seg.setdefault(op.segment_id, []).append(op)
+        # visible text as it should look after the edits, so a value the plan replaced still counts
+        kept = [_norm(apply_to_text(s.text, by_seg.get(s.segment_id, [])))
+                for s in extract.segments if not s.hidden]
         for s in extract.segments:
-            if s.hidden and s.text.strip():
-                vals[f"hidden:{s.segment_id}"] = s.text
+            if s.hidden and s.text.strip() and not any(
+                    contains_value(text, _norm(s.text), HIDDEN_KEY) for text in kept):
+                vals[f"{HIDDEN_KEY}{s.segment_id}"] = s.text
     return vals
 
 
 def _norm(s: str) -> str:
     return " ".join(s.split())
+
+
+def value_regex(value: str, key: str) -> str:
+    """Regex for a removed value that is really still there, not part of something longer.
+
+    - number: 1500 is not in 15000, 11500 or 1,500,000; "500" is not in "1,500". From 9 digits on
+      (IDs, cards, phones) it counts anywhere: such a match is never chance.
+    - one word: as a word, also with Hebrew prefix letters glued to it: "כהן" is in "לכהן",
+      "לוי" is not in "תלוי". Punctuation, digits and "_" around it do not hide it.
+    - several words: the same, at both ends: "מתן שירותי" is not in "מתן שירותים".
+    - an e-mail, a name with punctuation and the like: anywhere.
+    - stripped hidden value (HIDDEN_KEY): whole words only. A hidden cell "1500" is neither left
+      in, nor excused by, a visible "15000".
+    """
+    body = r"\s+".join(re.escape(word) for word in value.split())
+    if key.startswith(HIDDEN_KEY):
+        return rf"(?<!\w){body}(?!\w)"
+    if "".join(value.split()).isalpha():
+        return _WORD_START + body + rf"(?!{_LETTER})"
+    before = after = ""
+    if sum(c.isdigit() for c in value) < LONG_NUMBER:
+        if value[0].isdigit():
+            before = r"(?<!\d)" + (r"(?<!\d,)" if re.match(r"\d{3}(?!\d)", value) else "")
+        if value[-1].isdigit():
+            after = r"(?!\d)" + (r"(?!,\d{3}(?!\d))" if re.search(r"(?<!\d)\d{1,3}$", value) else "")
+    return before + body + after
+
+
+def contains_value(text: str, value: str, key: str) -> bool:
+    """Is a removed value still in `text`? See value_regex for what counts."""
+    return re.search(value_regex(value, key), text) is not None
+
+
+def is_published(value: str, ops: list[EditOp]) -> bool:
+    """Does a generalization write this very text? "100 אלף ₪" becomes "עד 100 אלף ₪": finding it in
+    the clean copy says nothing about the original, so it cannot be searched for as a residue."""
+    return any(op.action == Action.GENERALIZE and contains_value(_norm(op.replacement), _norm(value), op.op_id)
+               for op in ops)
 
 
 def find_residues(clean_segments: list[Segment], removed: dict[str, str], min_len: int = 3):
@@ -112,7 +168,7 @@ def find_residues(clean_segments: list[Segment], removed: dict[str, str], min_le
         if len(needle) < min_len:
             continue
         for seg in clean_segments:
-            if needle in _norm(seg.text):
+            if contains_value(_norm(seg.text), needle, key):
                 residues.append(Residue(op_id=key, found_in=seg.location))
                 break
     return residues

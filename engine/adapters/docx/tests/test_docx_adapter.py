@@ -1,16 +1,20 @@
 """Real Word adapter: extract (parts, locations, hidden content, coverage) and apply."""
 from __future__ import annotations
 
+import html
 import zipfile
 from pathlib import Path
 
 import docx
 import pytest
+from docx.opc.packuri import PackURI
+from docx.opc.part import Part
+from docx.oxml import parse_xml
 
 from agentguard_contracts import EditOp, EditPlan, ExtractResult
 from engine.adapters.docx import DocxAdapter
 
-from .builders import (FOOTNOTES_CT, FOOTNOTES_RT, FOOTNOTES_XML, TEXTBOX_RUN, add_raw_paragraph,
+from .builders import (W, FOOTNOTES_CT, FOOTNOTES_RT, FOOTNOTES_XML, TEXTBOX_RUN, add_raw_paragraph,
                        add_zip_part, basic_doc, run_xml, save)
 
 
@@ -230,3 +234,160 @@ def test_apply_refuses_a_file_that_changed_since_extract(basic, adapter, tmp_pat
     other = save(docx.Document(), tmp_path / "other.docx")
     res = adapter.apply(other, ex, EditPlan(file_id="f1", ops=[]), tmp_path / "c.docx")
     assert res.error.code == "bad_request" and not res.residue_check_passed
+
+
+def test_title_property_equal_to_the_heading_does_not_block_the_file(tmp_path, adapter):
+    d = docx.Document()
+    d.core_properties.title = "הסכם שכירות"
+    d.add_heading("הסכם שכירות")
+    path = save(d, tmp_path / "t.docx")
+    res = adapter.apply(path, adapter.extract(path, "f"), EditPlan(file_id="f", ops=[]), tmp_path / "c.docx")
+    assert res.residue_check_passed and not res.residues
+    out = docx.Document(res.output_path)
+    assert out.core_properties.title == "" and "הסכם שכירות" in [p.text for p in out.paragraphs]
+
+
+# ---------------------------------------------------------------- text we do not read -> partial
+_M = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"'
+_CP = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"
+_VT = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"
+_CHART = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+
+
+@pytest.mark.parametrize("inner", [
+    f"<m:oMath {_M}><m:r><m:t>דנה לוי</m:t></m:r></m:oMath>",
+    f'<w:ins w:id="1" w:author="דנה לוי">{run_xml("נוסף")}</w:ins>',
+    f'<w:sdt><w:sdtPr><w:alias w:val="דנה לוי"/></w:sdtPr><w:sdtContent>{run_xml("שדה")}</w:sdtContent></w:sdt>',
+], ids=["equation", "tracked_change_author", "content_control_name"])
+def test_unread_text_in_the_body_makes_coverage_partial(tmp_path, adapter, inner):
+    d = docx.Document()
+    add_raw_paragraph(d, inner)
+    assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "partial"
+
+
+@pytest.mark.parametrize("name,ctype,rel,xml", [
+    ("charts/chart1.xml", "application/vnd.openxmlformats-officedocument.drawingml.chart+xml", "chart",
+     f'<c:chartSpace xmlns:c="{_CHART}"><c:v>דנה לוי</c:v></c:chartSpace>'),
+    ("custom.xml", "application/vnd.openxmlformats-officedocument.custom-properties+xml", "custom-properties",
+     f'<Properties xmlns="{_CP}" xmlns:vt="{_VT}"><property name="Client"><vt:lpwstr>דנה לוי</vt:lpwstr>'
+     '</property></Properties>'),
+    ("item9.xml", "application/xml", "customXml", '<client name="דנה לוי"/>'),
+    ("part.bin", "application/vnd.example.unknown", "whatever", "not xml"),
+], ids=["chart", "custom_properties", "custom_xml", "unknown_part"])
+def test_unread_parts_make_coverage_partial(tmp_path, adapter, name, ctype, rel, xml):
+    d = docx.Document()
+    part = Part(PackURI(f"/word/{name}"), ctype, xml.encode("utf-8"), d.part.package)
+    d.part.relate_to(part, _REL + rel)
+    assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "partial"
+
+
+def test_plain_document_is_still_fully_covered(tmp_path, adapter):
+    d = docx.Document()
+    d.add_paragraph("שלום")
+    assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "full"
+
+
+# ---------------------------------------------------------------- raw XML: scrub + residues
+EMAIL = "dana@alpha.co.il"
+
+
+def _all_xml(path) -> str:
+    with zipfile.ZipFile(path) as z:
+        return "\n".join(html.unescape(z.read(n).decode("utf-8", "ignore")) for n in z.namelist())
+
+
+def _clean(adapter, path, out, value, token):
+    ex = adapter.extract(path, "f")
+    ops_ = [op(s, value, token) for s in ex.segments if value in s.text and not s.hidden]
+    return adapter.apply(path, ex, EditPlan(file_id="f", ops=ops_), out)
+
+
+def test_removed_value_is_also_scrubbed_from_links_fields_and_tracked_changes(tmp_path, adapter):
+    d = docx.Document()
+    d.core_properties.author = "עורך ראשי"
+    p = d.add_paragraph(f"לפרטים: {EMAIL}")
+    rid = d.part.relate_to("mailto:Dana%40alpha.co.il", _REL + "hyperlink", is_external=True)
+    link = parse_xml(f'<w:hyperlink {W} xmlns:r="{_REL[:-1]}" r:id="{rid}" w:tooltip="{EMAIL}"/>')
+    link.append(parse_xml(run_xml("כתבו לנו")))
+    p._p.append(link)
+    add_raw_paragraph(d, '<w:r><w:instrText>HYPERLINK "mailto:dana</w:instrText></w:r>'
+                         '<w:r><w:instrText>@alpha.co.il"</w:instrText></w:r>')
+    add_raw_paragraph(d, f'<w:del w:id="1" w:author="עורך ראשי"><w:r><w:delText>{EMAIL}</w:delText></w:r></w:del>')
+    path = save(d, tmp_path / "x.docx")
+    res = _clean(adapter, path, tmp_path / "c.docx", EMAIL, "EMAIL_001")
+    assert res.residue_check_passed and not res.residues
+    xml = _all_xml(res.output_path)
+    assert "alpha.co.il" not in xml and "עורך ראשי" not in xml
+    assert 'mailto:EMAIL_001"' in "".join(e.text for e in docx.Document(res.output_path).element.iter(
+        "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}instrText"))
+
+
+def test_raw_residue_blocks_the_file_when_scrub_misses_it(tmp_path, adapter, monkeypatch):
+    d = docx.Document()
+    d.add_paragraph(EMAIL)
+    add_raw_paragraph(d, f'<w:del w:id="1" w:author=""><w:r><w:delText>{EMAIL}</w:delText></w:r></w:del>')
+    path = save(d, tmp_path / "x.docx")
+    monkeypatch.setattr("engine.adapters.docx.raw.scrub", lambda *a: None)
+    res = _clean(adapter, path, tmp_path / "c.docx", EMAIL, "EMAIL_001")
+    assert not res.residue_check_passed and len(res.residues) == 1
+
+
+def test_technical_numbers_are_neither_changed_nor_residues(tmp_path, adapter):
+    d = docx.Document()
+    d.add_paragraph("סכום 1200")
+    add_raw_paragraph(d, run_xml("רווח"), ppr='<w:spacing w:after="1200"/>')
+    path = save(d, tmp_path / "x.docx")
+    res = _clean(adapter, path, tmp_path / "c.docx", "1200", "[סכום]")
+    assert res.residue_check_passed
+    assert 'w:after="1200"' in _all_xml(res.output_path)
+
+
+def test_error_messages_do_not_contain_the_file_path(tmp_path, adapter):
+    bad = tmp_path / "דנה לוי.docx"
+    for content in (None, b"not a zip"):
+        if content:
+            bad.write_bytes(content)
+        assert "דנה" not in adapter.extract(bad, "f").error.message
+
+
+@pytest.mark.parametrize("ctype,xml", [
+    ("application/vnd.ms-office.classificationlabels+xml",
+     '<l:labelList xmlns:l="http://schemas.microsoft.com/office/2020/mipLabelMetadata"><l:label id="{1-2}"/>'
+     '</l:labelList>'),
+    ("application/xml", '<ct:contentTypeSchema ct:name="Document" '
+     'xmlns:ct="http://schemas.microsoft.com/office/2006/metadata/contentType"/>'),
+    ("application/xml", '<F xmlns="http://schemas.microsoft.com/sharepoint/v3/contenttype/forms">'
+     '<Display>DocumentLibraryForm</Display></F>'),
+    ("application/xml", '<p:properties xmlns:p="http://schemas.microsoft.com/office/2006/metadata/properties" '
+     'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><documentManagement><x xsi:nil="true"/>'
+     '</documentManagement></p:properties>'),
+], ids=["sensitivity_label", "content_type", "forms", "empty_properties"])
+def test_office_boilerplate_parts_do_not_open_the_window(tmp_path, adapter, ctype, xml):
+    d = docx.Document()
+    d.part.relate_to(Part(PackURI("/word/x9.xml"), ctype, xml.encode(), d.part.package), _REL + "customXml")
+    assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "full"
+
+
+def test_author_of_a_libreoffice_file_is_read_and_removed(tmp_path, adapter):
+    """LibreOffice links the core properties with another relationship type than Word does."""
+    d = docx.Document()
+    d.add_paragraph("שלום")
+    d.core_properties.author = "Dana Levi"
+    word, path = save(d, tmp_path / "word.docx"), tmp_path / "lo.docx"
+    with zipfile.ZipFile(word) as src, zipfile.ZipFile(path, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "_rels/.rels":
+                new = data.replace(b"openxmlformats.org/package/2006/relationships/metadata/core-properties",
+                                   b"openxmlformats.org/officedocument/2006/relationships/metadata/core-properties")
+                assert new != data
+                data = new
+            dst.writestr(name, data)
+    ex = adapter.extract(path, "f1")
+    assert any(s.text == "Dana Levi" and s.hidden for s in ex.segments)
+    res = adapter.apply(path, ex, EditPlan(file_id="f1", ops=[]), tmp_path / "out.docx")
+    assert res.residue_check_passed
+    with zipfile.ZipFile(res.output_path) as z:
+        assert z.namelist().count("docProps/core.xml") == 1
+        assert not any(b"Dana Levi" in z.read(n) for n in z.namelist())

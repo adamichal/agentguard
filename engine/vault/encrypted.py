@@ -34,7 +34,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from agentguard_contracts import Category, RestoreResult
 
 from .keys import KeyStore, VaultKeyError, default_key_store
-from .memory import _RESTORE_RE, TOKEN_PREFIX, normalize, prefix_for, restore_text
+from .memory import TOKEN_PREFIX, normalize, prefix_for, restore_text, tokens_in
 from .scopes import DEVICE_SCOPE
 
 _CATEGORY_OF_PREFIX = {p: c for c, p in TOKEN_PREFIX.items()}
@@ -87,15 +87,28 @@ class EncryptedVault:
             os.close(os.open(self.db_path, os.O_WRONLY | os.O_CREAT, 0o600))
         self._db = sqlite3.connect(str(self.db_path), isolation_level=None, check_same_thread=False)
         self._db.execute("PRAGMA busy_timeout = 5000")
-        self._db.execute("PRAGMA journal_mode = WAL")
         self._db.execute("PRAGMA secure_delete = ON")   # deleted values are overwritten, not left in free pages
-        self._db.executescript(_SCHEMA)
+        self._retry_locked(lambda: self._db.execute("PRAGMA journal_mode = WAL"))
+        self._retry_locked(lambda: self._db.executescript(_SCHEMA))
         self._check_key()
         self.purged_on_open = 0
         if retention_days is not None:
             self.purged_on_open = self.purge(retention_days, keep_scopes=(DEVICE_SCOPE,))
 
     # ---------------------------------------------------------------- setup
+    @staticmethod
+    def _retry_locked(step, seconds: float = 5.0) -> None:
+        """Switching to WAL ignores busy_timeout, so wait here while another process sets up the file."""
+        deadline = time.monotonic() + seconds
+        while True:
+            try:
+                step()
+                return
+            except sqlite3.OperationalError as e:
+                if "locked" not in str(e) or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.02)
+
     def _check_key(self) -> None:
         check = hmac.new(self._mac_key, _CHECK, hashlib.sha256).digest()
         with self._tx():
@@ -193,7 +206,7 @@ class EncryptedVault:
         Returns (result, scope used). The same token means different people in different jobs,
         so a scope is chosen as a whole, never token by token.
         """
-        tokens = sorted({m.group(1) for m in _RESTORE_RE.finditer(text)})
+        tokens = sorted(tokens_in(text))
         if not tokens:
             return restore_text(text, lambda t: None), None
         marks = ",".join("?" * len(tokens))

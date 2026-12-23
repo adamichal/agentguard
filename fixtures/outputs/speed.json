@@ -1,0 +1,28 @@
+{
+  "machine": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+  "python": "3.13.9",
+  "pages": 20,
+  "words": 8640,
+  "segments": 139,
+  "characters": 55638,
+  "extract_s": 0.1,
+  "ner_model_load_s": 19.4,
+  "rules": {
+    "detect_s": 0.73,
+    "plan_s": 0.045,
+    "apply_and_residue_check_s": 1.83,
+    "total_s": 2.7,
+    "findings": 1161,
+    "ops": 996,
+    "residue_check_passed": true
+  },
+  "rules+dictabert-ner": {
+    "detect_s": 66.43,
+    "plan_s": 0.042,
+    "apply_and_residue_check_s": 2.48,
+    "total_s": 69.06,
+    "findings": 1321,
+    "ops": 1156,
+    "residue_check_passed": true
+  }
+}

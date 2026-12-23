@@ -1,0 +1,200 @@
+{
+  "$defs": {
+    "Category": {
+      "enum": [
+        "NATIONAL_ID",
+        "CREDIT_CARD",
+        "IBAN",
+        "BANK_ACCOUNT",
+        "PHONE",
+        "EMAIL",
+        "PERSON",
+        "ORG",
+        "LOCATION",
+        "PROJECT",
+        "AMOUNT",
+        "DATE",
+        "ORG_TERM",
+        "PROMPT_INJECTION",
+        "HIDDEN_CONTENT"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "FileType": {
+      "enum": [
+        "text",
+        "pdf",
+        "docx",
+        "xlsx"
+      ],
+      "title": "FileType",
+      "type": "string"
+    },
+    "MetadataEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "title": "Event Id",
+          "type": "string"
+        },
+        "event_type": {
+          "enum": [
+            "risk_remediated",
+            "warning_ignored",
+            "risk_sent",
+            "unresolved"
+          ],
+          "title": "Event Type",
+          "type": "string"
+        },
+        "device_id": {
+          "title": "Device Id",
+          "type": "string"
+        },
+        "employee_id": {
+          "title": "Employee Id",
+          "type": "string"
+        },
+        "app": {
+          "enum": [
+            "chatgpt",
+            "claude",
+            "gemini",
+            "chatgpt_desktop",
+            "claude_desktop"
+          ],
+          "title": "App",
+          "type": "string"
+        },
+        "channel": {
+          "enum": [
+            "web",
+            "desktop"
+          ],
+          "title": "Channel",
+          "type": "string"
+        },
+        "event_time": {
+          "format": "date-time",
+          "title": "Event Time",
+          "type": "string"
+        },
+        "item_kind": {
+          "enum": [
+            "text",
+            "file"
+          ],
+          "title": "Item Kind",
+          "type": "string"
+        },
+        "file_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "risk_categories": {
+          "items": {
+            "$ref": "#/$defs/Category"
+          },
+          "title": "Risk Categories",
+          "type": "array"
+        },
+        "risk_level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Severity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "warning_displayed": {
+          "title": "Warning Displayed",
+          "type": "boolean"
+        },
+        "employee_response": {
+          "enum": [
+            "approved",
+            "edited",
+            "sent_original",
+            "cancelled",
+            "none",
+            "timeout"
+          ],
+          "title": "Employee Response",
+          "type": "string"
+        },
+        "message_sent": {
+          "title": "Message Sent",
+          "type": "boolean"
+        },
+        "risk_still_present": {
+          "title": "Risk Still Present",
+          "type": "boolean"
+        },
+        "coverage_status": {
+          "enum": [
+            "full",
+            "partial",
+            "none"
+          ],
+          "title": "Coverage Status",
+          "type": "string"
+        },
+        "agent_version": {
+          "title": "Agent Version",
+          "type": "string"
+        },
+        "policy_version": {
+          "title": "Policy Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "event_id",
+        "event_type",
+        "device_id",
+        "employee_id",
+        "app",
+        "channel",
+        "event_time",
+        "item_kind",
+        "risk_categories",
+        "risk_level",
+        "warning_displayed",
+        "employee_response",
+        "message_sent",
+        "risk_still_present",
+        "coverage_status",
+        "agent_version",
+        "policy_version"
+      ],
+      "title": "MetadataEvent",
+      "type": "object"
+    },
+    "Severity": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "title": "Severity",
+      "type": "string"
+    }
+  },
+  "description": "The request body of POST /api/v1/events: the JSON array itself, with no wrapper object.",
+  "items": {
+    "$ref": "#/$defs/MetadataEvent"
+  },
+  "maxItems": 100,
+  "title": "EventBatch",
+  "type": "array"
+}

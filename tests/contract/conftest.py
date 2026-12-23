@@ -1,3 +1,10 @@
+import sys
+from pathlib import Path
+
+_ROOT = str(Path(__file__).resolve().parents[2])      # lets `pytest tests/contract` run on its own
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
 import pytest
 from agentguard_contracts import FileType
 from mocks.mock_adapters import MockFileAdapter

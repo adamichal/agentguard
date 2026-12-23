@@ -3,6 +3,8 @@
 #   agentguard-relay.exe  the Native Messaging host Chrome/Edge start (thin stdin/stdout <-> named pipe bridge)
 # Built and smoke-tested 17.12 (agent --mock --headless + relay hello/scan_text over the pipe). Build OUTSIDE OneDrive (it locks files):
 #   pyinstaller agent/installer/agentguard.spec --noconfirm --distpath %LOCALAPPDATA%\agentguard_build\dist --workpath %LOCALAPPDATA%\agentguard_build\work
+# Build from a venv where `pip install -r agent/requirements.txt` was run: uiautomation (desktop capture) and openpyxl (Excel)
+# are bundled only if they are installed there.
 from pathlib import Path
 import agentguard_contracts
 
