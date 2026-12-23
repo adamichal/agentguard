@@ -28,7 +28,7 @@
 
   <textarea id="input" placeholder="הדביקו כאן תשובה, למשל: PERSON_001 צריך לשלם עד סוף החודש"></textarea>
   <div class="row">
-    <button id="restore">שחזור</button>
+    <button id="restore" disabled>שחזור</button>
     <button id="clear" class="secondary">ניקוי</button>
     <span class="status" id="status"></span>
   </div>
@@ -43,7 +43,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var api = null;
 
-  // Browser test mode: same contract as window.pywebview.api.restore -> RestoreResult
+  // Browser test mode, only when the page is opened as index.html?mock. Same contract as window.pywebview.api.restore -> RestoreResult
   var MOCK = { "PERSON_001": "ישראל ישראלי", "ID_001": "123456782", "ORG_001": "אלפא נדל\"ן בע\"מ" };
   var TOKEN = /(?<![A-Za-z0-9])((?:PERSON|ORG|LOC|PROJECT|ID|CARD|IBAN|ACCOUNT|PHONE|EMAIL|TERM)_[0-9]{3,})(?![0-9])/g;
   var mockApi = {
@@ -58,17 +58,27 @@
     }
   };
 
-  function ready() {
-    if (window.pywebview && window.pywebview.api && window.pywebview.api.restore) {
-      api = window.pywebview.api;
-    } else {
-      api = mockApi;
-      $("mock").style.display = "block";
-    }
+  // The real vault, or nothing. pywebview may connect late, so time passing never means "no vault":
+  // falling back to the mock here would show invented names in the real window.
+  function connect(source) {
+    api = source;
+    $("restore").disabled = false;
+    $("status").textContent = "";
   }
-  window.addEventListener("pywebviewready", ready);
-  // outside pywebview the event never fires
-  setTimeout(function () { if (!api) ready(); }, 300);
+  function connectVault() {
+    if (!api && window.pywebview && window.pywebview.api && window.pywebview.api.restore) connect(window.pywebview.api);
+  }
+  if (/[?&]mock\b/.test(window.location.search)) {
+    $("mock").style.display = "block";
+    connect(mockApi);
+  } else {
+    $("status").textContent = "מתחבר לכספת…";
+    window.addEventListener("pywebviewready", connectVault);
+    connectVault();                               // in case the event fired before this script ran
+    setTimeout(function () {
+      if (!api) $("status").textContent = "אין חיבור לכספת. סגרו את החלון ופתחו אותו שוב.";
+    }, 10000);
+  }
 
   function show(res) {
     $("output").textContent = res.text;
@@ -82,7 +92,7 @@
   }
 
   $("restore").addEventListener("click", function () {
-    if (!api) ready();
+    if (!api) return;
     var text = $("input").value;
     if (!text.trim()) { $("status").textContent = "אין טקסט לשחזור"; return; }
     $("restore").disabled = true;
