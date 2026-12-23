@@ -367,3 +367,27 @@ def test_office_boilerplate_parts_do_not_open_the_window(tmp_path, adapter, ctyp
     d = docx.Document()
     d.part.relate_to(Part(PackURI("/word/x9.xml"), ctype, xml.encode(), d.part.package), _REL + "customXml")
     assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "full"
+
+
+def test_author_of_a_libreoffice_file_is_read_and_removed(tmp_path, adapter):
+    """LibreOffice links the core properties with another relationship type than Word does."""
+    d = docx.Document()
+    d.add_paragraph("שלום")
+    d.core_properties.author = "Dana Levi"
+    word, path = save(d, tmp_path / "word.docx"), tmp_path / "lo.docx"
+    with zipfile.ZipFile(word) as src, zipfile.ZipFile(path, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "_rels/.rels":
+                new = data.replace(b"openxmlformats.org/package/2006/relationships/metadata/core-properties",
+                                   b"openxmlformats.org/officedocument/2006/relationships/metadata/core-properties")
+                assert new != data
+                data = new
+            dst.writestr(name, data)
+    ex = adapter.extract(path, "f1")
+    assert any(s.text == "Dana Levi" and s.hidden for s in ex.segments)
+    res = adapter.apply(path, ex, EditPlan(file_id="f1", ops=[]), tmp_path / "out.docx")
+    assert res.residue_check_passed
+    with zipfile.ZipFile(res.output_path) as z:
+        assert z.namelist().count("docProps/core.xml") == 1
+        assert not any(b"Dana Levi" in z.read(n) for n in z.namelist())

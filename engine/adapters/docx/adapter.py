@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 
 import docx
+from docx.opc.constants import CONTENT_TYPE as CT, RELATIONSHIP_TYPE as RT
 from docx.opc.exceptions import PackageNotFoundError
 
 from agentguard_contracts import (ApplyResult, Coverage, EditOp, EditPlan, ErrorInfo, ExtractResult,
@@ -30,6 +31,14 @@ class DocxOpenError(Exception):
         self.info = info
 
 
+def _link_core_properties(doc) -> None:
+    """LibreOffice links docProps/core.xml with another relationship type. python-docx does not know it,
+    so it makes up empty properties: the real author would stay in the clean copy, unseen."""
+    for rel in doc.part.package.rels.values():
+        if not rel.is_external and rel.target_part.content_type == CT.OPC_CORE_PROPERTIES:
+            rel._reltype = RT.CORE_PROPERTIES
+
+
 def open_docx(path: Path):
     """Error messages name the exception only: its text may hold the file path (a client's name)."""
     path = Path(path)
@@ -43,7 +52,9 @@ def open_docx(path: Path):
             raise DocxOpenError(ErrorInfo(code="encrypted_file", message="password-protected Word file"))
         raise DocxOpenError(ErrorInfo(code="unsupported_type", message="old binary .doc, not .docx"))
     try:
-        return docx.Document(str(path))
+        doc = docx.Document(str(path))
+        _link_core_properties(doc)
+        return doc
     except (PackageNotFoundError, zipfile.BadZipFile, KeyError, ValueError) as e:
         raise DocxOpenError(ErrorInfo(code="corrupt_file", message=f"not a valid .docx ({type(e).__name__})")) from e
     except Exception as e:  # lxml syntax errors and the like inside the package
