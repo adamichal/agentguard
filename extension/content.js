@@ -55,8 +55,14 @@ if (SITE) setInterval(watchUrl, 1000);   // notice the moment the site gives a n
 
 function markSent(conv) {
   lastSentId = conv.conversation_id;
-  lastSentAt = Date.now();
   rebindFrom = null;                  // reported once
+}
+
+// Called only after resend() succeeded. The site gives a new chat its real id after the message is
+// really sent, so the rebind window must start here, not when the scan starts (a long scan plus
+// employee approval could otherwise use up the window). A failed send never gets here.
+function markDelivered() {
+  lastSentAt = Date.now();
 }
 
 let busy = false;    // a message is being scanned right now
@@ -225,13 +231,13 @@ async function intercept(e, box) {
   if (busy) return;                              // already scanning; swallow the repeat
   busy = true;
   const files = pendingFiles.slice();
-  log("held:", text, "files:", names(files));
+  log("held:", text, "files:", names(files));   // TEMP DEBUG: delete after system tests - logs the user's original text and file names
   try {
     const scannable = files.filter(isScannable);
     const unscanned = files.filter((f) => !isScannable(f));
 
     if (unscanned.length && !(await confirmUnscanned(unscanned))) {
-      log("user cancelled: unscanned files", names(unscanned));
+      log("user cancelled: unscanned files", names(unscanned));   // TEMP DEBUG: delete after system tests - logs file names
       setBadge("השליחה בוטלה; הקבצים נשארו ברשימה", "amber");
       return;                                    // nothing was sent; the held files stay so the user can remove them
     }
@@ -255,7 +261,7 @@ async function intercept(e, box) {
         return;
       }
     }
-    log("agent replied:", reply.decision, "files:", names(reply.files));
+    log("agent replied:", reply.decision, "files:", names(reply.files));   // TEMP DEBUG: delete after system tests - logs file names
 
     if (reply.decision !== "release") {
       dropPending(files.length);
@@ -267,7 +273,7 @@ async function intercept(e, box) {
     const replyText = reply.text ?? "";          // null: the agent changed no text
     if (norm(text) || norm(replyText)) replaceText(box, replyText);   // file-only: nothing to replace
     if (norm(getText(box)) !== norm(replyText)) {
-      log("replace failed. box has:", getText(box));
+      log("replace failed. box has:", getText(box));   // TEMP DEBUG: delete after system tests - logs the text in the box
       if (norm(text)) replaceText(box, text);    // roll back: the user's own text returns
       setBadge("החלפת הטקסט נכשלה, ההודעה לא נשלחה", "red");
       return;
@@ -281,12 +287,13 @@ async function intercept(e, box) {
         return;
       }
       dropPending(files.length);
-      log(`clean files attached via ${way}:`, names(cleanFiles));
+      log(`clean files attached via ${way}:`, names(cleanFiles));   // TEMP DEBUG: delete after system tests - logs file names
       await sleep(500);
     }
 
     await resend(box, !!norm(replyText));
-    log("sent:", replyText);
+    markDelivered();                             // the site got the message: start the rebind window now, not before the scan
+    log("sent:", replyText);   // TEMP DEBUG: delete after system tests - logs the clean text that was sent
     setBadge("פעיל", "green");
   } catch (err) {
     log("send error:", err.message);
@@ -440,7 +447,7 @@ function onFilePicked(e) {
 
   e.stopImmediatePropagation();
   input.value = "";
-  if (holdFiles(files)) log("file picked (held locally):", names(files));
+  if (holdFiles(files)) log("file picked (held locally):", names(files));   // TEMP DEBUG: delete after system tests - logs file names
 }
 
 // 2) drag and drop
@@ -453,7 +460,7 @@ function onDrop(e) {
   e.stopImmediatePropagation();
   const { target, clientX, clientY } = e;
   clearDragHover(target, { clientX, clientY });
-  if (holdFiles(files)) log("file dropped (held locally):", names(files));
+  if (holdFiles(files)) log("file dropped (held locally):", names(files));   // TEMP DEBUG: delete after system tests - logs file names
 }
 
 // 3) paste (Ctrl+V of a copied file or screenshot)
@@ -464,7 +471,7 @@ function onPaste(e) {
 
   e.preventDefault();
   e.stopImmediatePropagation();
-  if (holdFiles(files)) log("file pasted (held locally):", names(files));
+  if (holdFiles(files)) log("file pasted (held locally):", names(files));   // TEMP DEBUG: delete after system tests - logs file names
 }
 
 // ---------------------------------------------------------------- early detection (self-check)

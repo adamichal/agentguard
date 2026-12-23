@@ -29,7 +29,7 @@ _INCOMING = TypeAdapter(Annotated[ToAgent, Field(discriminator="type")])
 
 _DEFAULT_POLICY = Path(__file__).resolve().parents[2] / "contracts" / "examples" / "policy_default.json"
 _FALLBACK_SITES = {
-    "chatgpt": ["chatgpt.com", "chat.openai.com"],
+    "chatgpt": ["chatgpt.com"],
     "claude": ["claude.ai"],
     "gemini": ["gemini.google.com"],
 }

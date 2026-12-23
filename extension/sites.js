@@ -12,7 +12,7 @@
 globalThis.AG_SITES = [
   {
     app: "chatgpt",
-    hosts: ["chatgpt.com", "chat.openai.com"],
+    hosts: ["chatgpt.com"],
     // first alternative: signed-in page; second: signed-out / mobile page (a plain <textarea>)
     box: "form[data-chatgpt-composer] [contenteditable='true'], textarea[data-mobile-composer-prompt]",
     send: "form[data-chatgpt-composer] button[type='submit'], button[data-composer-submit]",
