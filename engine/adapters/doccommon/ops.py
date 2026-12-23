@@ -9,9 +9,12 @@ Rules this module enforces (proposed as contract clarifications, see CONTRACT_NO
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from agentguard_contracts import Action, EditOp, EditPlan, ExtractResult, Segment
+
+HIDDEN_KEY = "hidden:"          # prefix of the removed_values() key of a stripped hidden segment
 
 
 @dataclass
@@ -84,18 +87,39 @@ def removed_values(extract: ExtractResult, plan: EditPlan, applied: list[EditOp]
     """op_id -> original text that must NOT survive in the clean copy (residue check input).
 
     Values of hidden segments that were stripped are reported under the key 'hidden:<segment_id>'.
+    A hidden value that the clean copy also shows as visible text (a title property equal to the
+    heading, a bookmark, a comment that quotes one word) is left out: it is there on purpose, and
+    counting it as a residue would block a valid file.
     """
     by_id = {s.segment_id: s for s in extract.segments}
     vals = {op.op_id: by_id[op.segment_id].text[op.start:op.end] for op in applied}
     if plan.strip_hidden:
+        by_seg: dict[str, list[EditOp]] = {}
+        for op in applied:
+            by_seg.setdefault(op.segment_id, []).append(op)
+        # visible text as it should look after the edits, so a value the plan replaced still counts
+        kept = [_norm(apply_to_text(s.text, by_seg.get(s.segment_id, [])))
+                for s in extract.segments if not s.hidden]
         for s in extract.segments:
-            if s.hidden and s.text.strip():
-                vals[f"hidden:{s.segment_id}"] = s.text
+            if s.hidden and s.text.strip() and not any(
+                    contains_value(text, _norm(s.text), HIDDEN_KEY) for text in kept):
+                vals[f"{HIDDEN_KEY}{s.segment_id}"] = s.text
     return vals
 
 
 def _norm(s: str) -> str:
     return " ".join(s.split())
+
+
+def contains_value(text: str, value: str, key: str) -> bool:
+    """Is a removed value still in `text`? Both already normalised with _norm.
+
+    An op's value counts anywhere, also inside a longer word. A stripped hidden value counts only
+    as whole words: a hidden cell "1500" is neither left in, nor excused by, a visible "15000".
+    """
+    if not key.startswith(HIDDEN_KEY):
+        return value in text
+    return re.search(rf"(?<!\w){re.escape(value)}(?!\w)", text) is not None
 
 
 def find_residues(clean_segments: list[Segment], removed: dict[str, str], min_len: int = 3):
@@ -112,7 +136,7 @@ def find_residues(clean_segments: list[Segment], removed: dict[str, str], min_le
         if len(needle) < min_len:
             continue
         for seg in clean_segments:
-            if needle in _norm(seg.text):
+            if contains_value(_norm(seg.text), needle, key):
                 residues.append(Residue(op_id=key, found_in=seg.location))
                 break
     return residues

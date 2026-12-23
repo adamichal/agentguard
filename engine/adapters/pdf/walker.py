@@ -101,6 +101,8 @@ def _uncovered(doc, pno: int, page: pymupdf.Page, scanner: model.PageScanner, wa
             file_type=FileType.PDF, page=pno + 1,
             bbox=tuple(round(v, 2) for v in rect) if rect else None), reason=reason))
 
+    for rect in scanner.rotated:
+        add("unsupported_part", rect)                 # vertical / slanted text: read in the wrong order
     for rect in scanner.images:
         if (rect[2] - rect[0] >= MIN_IMAGE_POINTS and rect[3] - rect[1] >= MIN_IMAGE_POINTS
                 and not scanner.ocr_covers(rect)):
@@ -148,6 +150,9 @@ def walk(doc: pymupdf.Document) -> Walk:
             doc.set_metadata({kk: vv for kk, vv in m.items() if kk in META_FIELDS + ("creator", "producer")})
         w.slots.append(ValueSlot(Location(file_type=FileType.PDF, part="metadata"), get, set_))
 
+    if any(not layer.get("on", True) for layer in doc.get_ocgs().values()):
+        w.uncovered.append(UncoveredPart(location=Location(file_type=FileType.PDF),
+                                         reason="unsupported_part"))    # a switched-off layer: not extracted
     if doc.embfile_count():
         w.uncovered.append(UncoveredPart(location=Location(file_type=FileType.PDF), reason="embedded_object"))
     return w

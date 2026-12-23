@@ -187,3 +187,44 @@ def test_rtl_line_from_a_layout_engine(tmp_path, adapter):
     hebrew_line(doc.new_page(), 72, "השוכר ישראל ישראלי גר ברחוב הרצל 10 (להלן: הדירה)")
     ex = adapter.extract(save(doc, tmp_path / "r.pdf"), "f")
     assert ex.segments[0].text == "השוכר ישראל ישראלי גר ברחוב הרצל 10 (להלן: הדירה)"
+
+
+def test_bookmark_and_title_equal_to_the_heading_do_not_block_the_file(tmp_path, adapter):
+    d = pymupdf.open()
+    d.new_page().insert_text((72, 72), "Lease Agreement")
+    d.set_toc([[1, "Lease Agreement", 1]])
+    d.set_metadata({"title": "Lease Agreement"})
+    src = save(d, tmp_path / "t.pdf")
+    res = adapter.apply(src, adapter.extract(src, "f"), EditPlan(file_id="f", ops=[]), tmp_path / "c.pdf")
+    assert res.residue_check_passed and not res.residues
+    assert "Lease Agreement" in page_text(res.output_path)
+
+
+def test_text_after_a_replacement_stays_in_place(tmp_path, adapter):
+    """PyMuPDF 2.0-2.3 pull it back over the replacement; requirements.txt keeps us below 2."""
+    d = pymupdf.open()
+    d.new_page().insert_text((72, 72), "Tenant Dana Levi signed")
+    src = save(d, tmp_path / "s.pdf")
+    ex = adapter.extract(src, "f")
+    res = adapter.apply(src, ex, EditPlan(file_id="f", ops=[op(ex.segments[0], "Dana Levi", "PERSON_001", "a")]),
+                        tmp_path / "c.pdf")
+
+    def x_of_signed(path):
+        with pymupdf.open(str(path)) as doc:
+            return doc[0].search_for("signed")[0].x0
+    assert abs(x_of_signed(src) - x_of_signed(res.output_path)) < 0.5
+    assert not res.failed_op_ids
+
+
+@pytest.mark.parametrize("angle", [90, 270])
+def test_rotated_text_makes_coverage_partial(tmp_path, adapter, angle):
+    d = pymupdf.open()
+    d.new_page().insert_text((200, 400), "ID 123456782", rotate=angle)
+    assert adapter.extract(save(d, tmp_path / "r.pdf"), "f").coverage.status == "partial"
+
+
+def test_switched_off_layer_makes_coverage_partial(tmp_path, adapter):
+    for on, status in ((False, "partial"), (True, "full")):
+        d = pymupdf.open()
+        d.new_page().insert_text((72, 72), "ID 123456782", oc=d.add_ocg("layer", on=on))
+        assert adapter.extract(save(d, tmp_path / f"{on}.pdf"), "f").coverage.status == status
