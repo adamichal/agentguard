@@ -296,3 +296,47 @@ def test_error_messages_carry_no_content(tmp_path):
     assert err is not None and err.code == "corrupt_file"
     for secret in ("israel", "secret_project", "ישראל", str(tmp_path)):
         assert secret not in err.message
+
+
+# ---------------------------------------------------------------- raw scan: the same matching rules as docx/raw.py
+def _raw_zip(tmp_path, xml: str) -> Path:
+    import zipfile
+    p = tmp_path / "x.xlsx"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("xl/sharedStrings.xml", xml)
+    return p
+
+
+@pytest.mark.parametrize("xml,value,key,hit", [
+    ("<t>סכום 15000</t>", "1500", "op-1", False),                  # a number inside a longer number
+    ("<t>סכום 1500 ש\"ח</t>", "1500", "op-1", True),
+    ("<t>ID 0123456782</t>", "123456782", "op-1", False),
+    ("<t>Dana   LEVI</t>", "dana levi", "op-1", True),             # any whitespace, any letter case
+    ("<t>דנהלה</t>", "דנה", "hidden:f1:7", False),                 # hidden values: whole words only
+    ("<t>אצל דנה לוי</t>", "דנה לוי", "hidden:f1:7", True),
+    ("<t>ab</t>", "ab", "op-1", False),                            # too short to search for
+], ids=["inside-number", "number", "inside-id", "case-space", "hidden-part-of-word", "hidden-word", "short"])
+def test_raw_residues_match_like_the_word_adapter(tmp_path, xml, value, key, hit):
+    from engine.adapters.xlsx.adapter import raw_residues
+    assert bool(raw_residues(_raw_zip(tmp_path, xml), {key: value})) is hit
+
+
+@pytest.mark.skipif(not hasattr(__import__("engine.adapters.doccommon.ops", fromlist=["ops"]), "contains_value"),
+                    reason="needs the whole-word residue rules of doccommon.ops (PR #19)")
+def test_hidden_number_inside_a_longer_visible_number_does_not_block_the_file(tmp_path):
+    """A hidden row with 1500 next to a visible "15000": stripping the row must not fail the residue check."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"] = "הזמנה 15000"
+    ws["A2"] = "1500"
+    ws.row_dimensions[2].hidden = True
+    src = tmp_path / "b.xlsx"
+    wb.save(src)
+    adapter = XlsxAdapter()
+    ex = adapter.extract(src, "f1")
+    assert any(s.hidden and s.text == "1500" for s in ex.segments)
+    res = adapter.apply(src, ex, EditPlan(file_id="f1", ops=[]), tmp_path / "c.xlsx")
+    assert res.residue_check_passed and not res.residues
+    out = openpyxl.load_workbook(res.output_path)
+    values = [c.value for row in out.active.iter_rows() for c in row]
+    assert "הזמנה 15000" in values and "1500" not in values
