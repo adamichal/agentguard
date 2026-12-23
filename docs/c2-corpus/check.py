@@ -16,6 +16,7 @@ import shutil
 import sys
 import tempfile
 import time
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -81,6 +82,14 @@ def check(path: Path, expected: list[str], work: Path, out: Path | None) -> tupl
     return status, [f"still visible: {v}" for v in visible]
 
 
+def _run(path: Path, expected: list[str], out: Path | None) -> tuple[str, list[str], float]:
+    started = time.monotonic()
+    # the vault keeps its database open, which stops Windows from deleting the folder at once
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
+        status, notes = check(path.resolve(), expected, Path(work), out)
+    return status, notes, time.monotonic() - started
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("files", nargs="*", help="files to check (default: demo/ and public/)")
@@ -97,15 +106,14 @@ def main() -> int:
     expected = json.loads((HERE / "expected.json").read_text(encoding="utf-8"))
 
     problems = 0
-    for path in paths:
-        started = time.monotonic()
-        # the vault keeps its database open, which stops Windows from deleting the folder at once
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
-            status, notes = check(path.resolve(), expected.get(path.name, []), Path(work), args.out)
-        problems += bool(notes) or status in ("ERROR", "REFUSED")
-        print(f"{path.name}: {status} ({time.monotonic() - started:.0f} s)", flush=True)
-        for note in notes:
-            print(f"    {note}")
+    with ProcessPoolExecutor(max_workers=2) as pool:
+        runs = [pool.submit(_run, path, expected.get(path.name, []), args.out) for path in paths]
+        for path, run in zip(paths, runs):
+            status, notes, seconds = run.result()
+            problems += bool(notes) or status in ("ERROR", "REFUSED")
+            print(f"{path.name}: {status} ({seconds:.0f} s)", flush=True)
+            for note in notes:
+                print(f"    {note}")
     print(f"{len(paths) - problems} of {len(paths)} files without a problem")
     return 1 if problems else 0
 

@@ -1,0 +1,4 @@
+# Two of the PDFs look like text to git. Without this, a Windows checkout changes their line endings.
+*.pdf binary
+*.docx binary
+*.xlsx binary

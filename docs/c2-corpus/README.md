@@ -7,7 +7,7 @@ The files behind the [test report](../c2-test-report.md). They are not in `fixtu
 From the repository root, on the branch you want to check:
 
 ```
-python docs/c2-corpus/check.py                       # all 14 files, about 2 minutes
+python docs/c2-corpus/check.py                       # all 14 files, a minute or two
 python docs/c2-corpus/check.py demo/C2_claim.docx    # one file
 python docs/c2-corpus/check.py --out out_dir         # also keep the clean copies
 ```
