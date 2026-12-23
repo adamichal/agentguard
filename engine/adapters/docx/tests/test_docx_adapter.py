@@ -1,6 +1,7 @@
 """Real Word adapter: extract (parts, locations, hidden content, coverage) and apply."""
 from __future__ import annotations
 
+import html
 import zipfile
 from pathlib import Path
 
@@ -8,11 +9,12 @@ import docx
 import pytest
 from docx.opc.packuri import PackURI
 from docx.opc.part import Part
+from docx.oxml import parse_xml
 
 from agentguard_contracts import EditOp, EditPlan, ExtractResult
 from engine.adapters.docx import DocxAdapter
 
-from .builders import (FOOTNOTES_CT, FOOTNOTES_RT, FOOTNOTES_XML, TEXTBOX_RUN, add_raw_paragraph,
+from .builders import (W, FOOTNOTES_CT, FOOTNOTES_RT, FOOTNOTES_XML, TEXTBOX_RUN, add_raw_paragraph,
                        add_zip_part, basic_doc, run_xml, save)
 
 
@@ -284,6 +286,69 @@ def test_plain_document_is_still_fully_covered(tmp_path, adapter):
     d = docx.Document()
     d.add_paragraph("שלום")
     assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "full"
+
+
+# ---------------------------------------------------------------- raw XML: scrub + residues
+EMAIL = "dana@alpha.co.il"
+
+
+def _all_xml(path) -> str:
+    with zipfile.ZipFile(path) as z:
+        return "\n".join(html.unescape(z.read(n).decode("utf-8", "ignore")) for n in z.namelist())
+
+
+def _clean(adapter, path, out, value, token):
+    ex = adapter.extract(path, "f")
+    ops_ = [op(s, value, token) for s in ex.segments if value in s.text and not s.hidden]
+    return adapter.apply(path, ex, EditPlan(file_id="f", ops=ops_), out)
+
+
+def test_removed_value_is_also_scrubbed_from_links_fields_and_tracked_changes(tmp_path, adapter):
+    d = docx.Document()
+    d.core_properties.author = "עורך ראשי"
+    p = d.add_paragraph(f"לפרטים: {EMAIL}")
+    rid = d.part.relate_to("mailto:Dana%40alpha.co.il", _REL + "hyperlink", is_external=True)
+    link = parse_xml(f'<w:hyperlink {W} xmlns:r="{_REL[:-1]}" r:id="{rid}" w:tooltip="{EMAIL}"/>')
+    link.append(parse_xml(run_xml("כתבו לנו")))
+    p._p.append(link)
+    add_raw_paragraph(d, '<w:r><w:instrText>HYPERLINK "mailto:dana</w:instrText></w:r>'
+                         '<w:r><w:instrText>@alpha.co.il"</w:instrText></w:r>')
+    add_raw_paragraph(d, f'<w:del w:id="1" w:author="עורך ראשי"><w:r><w:delText>{EMAIL}</w:delText></w:r></w:del>')
+    path = save(d, tmp_path / "x.docx")
+    res = _clean(adapter, path, tmp_path / "c.docx", EMAIL, "EMAIL_001")
+    assert res.residue_check_passed and not res.residues
+    xml = _all_xml(res.output_path)
+    assert "alpha.co.il" not in xml and "עורך ראשי" not in xml
+    assert 'mailto:EMAIL_001"' in "".join(e.text for e in docx.Document(res.output_path).element.iter(
+        "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}instrText"))
+
+
+def test_raw_residue_blocks_the_file_when_scrub_misses_it(tmp_path, adapter, monkeypatch):
+    d = docx.Document()
+    d.add_paragraph(EMAIL)
+    add_raw_paragraph(d, f'<w:del w:id="1" w:author=""><w:r><w:delText>{EMAIL}</w:delText></w:r></w:del>')
+    path = save(d, tmp_path / "x.docx")
+    monkeypatch.setattr("engine.adapters.docx.raw.scrub", lambda *a: None)
+    res = _clean(adapter, path, tmp_path / "c.docx", EMAIL, "EMAIL_001")
+    assert not res.residue_check_passed and len(res.residues) == 1
+
+
+def test_technical_numbers_are_neither_changed_nor_residues(tmp_path, adapter):
+    d = docx.Document()
+    d.add_paragraph("סכום 1200")
+    add_raw_paragraph(d, run_xml("רווח"), ppr='<w:spacing w:after="1200"/>')
+    path = save(d, tmp_path / "x.docx")
+    res = _clean(adapter, path, tmp_path / "c.docx", "1200", "[סכום]")
+    assert res.residue_check_passed
+    assert 'w:after="1200"' in _all_xml(res.output_path)
+
+
+def test_error_messages_do_not_contain_the_file_path(tmp_path, adapter):
+    bad = tmp_path / "דנה לוי.docx"
+    for content in (None, b"not a zip"):
+        if content:
+            bad.write_bytes(content)
+        assert "דנה" not in adapter.extract(bad, "f").error.message
 
 
 @pytest.mark.parametrize("ctype,xml", [

@@ -4,7 +4,7 @@ extract(): walker.walk() -> one Segment per non-empty slot, ids f"{file_id}:{n}"
 apply():   walk the same file again, check it still matches the extract, apply the plan
            run by run (formatting kept), strip hidden content, remove what must never ship
            (thumbnail of the original, VML textbox copies), save, then re-extract the clean
-           copy and look for every removed value in it (residue check).
+           copy and look for every removed value in it, and in its raw XML (residue check, raw.py).
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from agentguard_contracts import (ApplyResult, Coverage, EditOp, EditPlan, Error
                                   FileType, Segment)
 
 from engine.adapters.doccommon import ops
-from . import walker
+from . import raw, walker
 
 _CFB_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"          # OLE container: encrypted docx or old .doc
 _ENCRYPTED_STREAM = "EncryptedPackage".encode("utf-16-le")
@@ -31,12 +31,13 @@ class DocxOpenError(Exception):
 
 
 def open_docx(path: Path):
+    """Error messages name the exception only: its text may hold the file path (a client's name)."""
     path = Path(path)
     try:
         with open(path, "rb") as f:
             head = f.read(len(_CFB_MAGIC))
     except OSError as e:
-        raise DocxOpenError(ErrorInfo(code="bad_request", message=f"cannot read file: {e}")) from e
+        raise DocxOpenError(ErrorInfo(code="bad_request", message=f"cannot read file ({type(e).__name__})")) from e
     if head.startswith(_CFB_MAGIC):
         if _ENCRYPTED_STREAM in path.read_bytes():
             raise DocxOpenError(ErrorInfo(code="encrypted_file", message="password-protected Word file"))
@@ -44,9 +45,9 @@ def open_docx(path: Path):
     try:
         return docx.Document(str(path))
     except (PackageNotFoundError, zipfile.BadZipFile, KeyError, ValueError) as e:
-        raise DocxOpenError(ErrorInfo(code="corrupt_file", message=f"not a valid .docx: {e}")) from e
+        raise DocxOpenError(ErrorInfo(code="corrupt_file", message=f"not a valid .docx ({type(e).__name__})")) from e
     except Exception as e:  # lxml syntax errors and the like inside the package
-        raise DocxOpenError(ErrorInfo(code="corrupt_file", message=f"cannot parse .docx: {e}")) from e
+        raise DocxOpenError(ErrorInfo(code="corrupt_file", message=f"cannot parse .docx ({type(e).__name__})")) from e
 
 
 def _numbered(w: walker.Walk, file_id: str):
@@ -127,13 +128,18 @@ class DocxAdapter:
         walker.drop_thumbnail(doc)
         walker.drop_textbox_fallbacks(doc, w)
         walker.flush_xml_parts(w)
+        removed = ops.removed_values(extract, plan, applied)
+        raw.scrub(doc.part.package, removed, {o.op_id: o.replacement for o in applied})
 
         out_path = Path(out_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         doc.save(str(out_path))
 
         clean = self.extract(out_path, fid)
-        residues = ops.find_residues(clean.segments, ops.removed_values(extract, plan, applied))
+        residues = ops.find_residues(clean.segments, removed)
+        if clean.error is None:
+            seen = {r.op_id for r in residues}
+            residues += [r for r in raw.residues(out_path, removed) if r.op_id not in seen]
         return ApplyResult(
             file_id=fid, output_path=str(out_path),
             applied_op_ids=[o.op_id for o in applied], failed_op_ids=list(failed),
