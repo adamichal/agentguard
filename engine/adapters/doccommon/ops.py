@@ -123,14 +123,15 @@ def value_regex(value: str, key: str) -> str:
       (IDs, cards, phones) it counts anywhere: such a match is never chance.
     - one word: as a word, also with Hebrew prefix letters glued to it: "כהן" is in "לכהן",
       "לוי" is not in "תלוי". Punctuation, digits and "_" around it do not hide it.
-    - several words, an e-mail and the like: anywhere.
+    - several words: the same, at both ends: "מתן שירותי" is not in "מתן שירותים".
+    - an e-mail, a name with punctuation and the like: anywhere.
     - stripped hidden value (HIDDEN_KEY): whole words only. A hidden cell "1500" is neither left
       in, nor excused by, a visible "15000".
     """
     body = r"\s+".join(re.escape(word) for word in value.split())
     if key.startswith(HIDDEN_KEY):
         return rf"(?<!\w){body}(?!\w)"
-    if value.isalpha():
+    if "".join(value.split()).isalpha():
         return _WORD_START + body + rf"(?!{_LETTER})"
     before = after = ""
     if sum(c.isdigit() for c in value) < LONG_NUMBER:
