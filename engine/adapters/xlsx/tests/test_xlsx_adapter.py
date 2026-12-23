@@ -312,7 +312,7 @@ def test_hidden_number_inside_a_longer_visible_one_does_not_block_the_file(tmp_p
     assert res.residue_check_passed and not res.residues
 
 
-# ---------------------------------------------------------------- raw scan: the same matching rules as docx/raw.py
+# ---------------------------------------------------------------- raw scan: the shared rules of ops.value_regex
 def _raw_zip(tmp_path, xml: str) -> Path:
     import zipfile
     p = tmp_path / "x.xlsx"
@@ -324,7 +324,7 @@ def _raw_zip(tmp_path, xml: str) -> Path:
 @pytest.mark.parametrize("xml,value,key,hit", [
     ("<t>סכום 15000</t>", "1500", "op-1", False),                  # a number inside a longer number
     ("<t>סכום 1500 ש\"ח</t>", "1500", "op-1", True),
-    ("<t>ID 0123456782</t>", "123456782", "op-1", False),
+    ("<t>ID 0123456782</t>", "123456782", "op-1", True),           # 9+ digits count anywhere (ops.value_regex)
     ("<t>Dana   LEVI</t>", "dana levi", "op-1", True),             # any whitespace, any letter case
     ('<alignment horizontal="center"/>', "Tal", "op-1", False),     # whole words only: not inside "horizontal"
     ("<t>Major</t>", "major", "op-1", True),
@@ -333,7 +333,7 @@ def _raw_zip(tmp_path, xml: str) -> Path:
     ("<t>דנהלה</t>", "דנה", "hidden:f1:7", False),                 # hidden values: whole words only
     ("<t>אצל דנה לוי</t>", "דנה לוי", "hidden:f1:7", True),
     ("<t>ab</t>", "ab", "op-1", False),                            # too short to search for
-], ids=["inside-number", "number", "inside-id", "case-space", "inside-xml-word", "whole-word-case",
+], ids=["inside-number", "number", "long-number-anywhere", "case-space", "inside-xml-word", "whole-word-case",
          "hebrew-prefix", "email", "hidden-part-of-word", "hidden-word", "short"])
 def test_raw_residues_match_like_the_word_adapter(tmp_path, xml, value, key, hit):
     from engine.adapters.xlsx.adapter import raw_residues
