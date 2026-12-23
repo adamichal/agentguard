@@ -269,3 +269,38 @@ def test_agent_client_talks_to_the_pipe_server(tmp_path, engine):
         server.stop()
     with pytest.raises(AgentUnavailable):
         AgentClient(addr, fam, b"k" * 32).call({"type": "x"})
+
+
+def test_hotkeys_use_virtual_key_codes_so_a_hebrew_keyboard_layout_cannot_break_them():
+    """Sending the letter "a" depends on the keyboard layout: with a Hebrew layout there is no Latin "a", Ctrl+A / Ctrl+C
+    do not happen, the box reads as empty and the message goes out unscanned. The physical keys never change."""
+    from pynput import keyboard
+
+    from agent.desktop.capture import PynputKeys
+
+    class FakeController:
+        def __init__(self):
+            self.log = []
+
+        def pressed(self, key):
+            fake = self
+
+            class Ctx:
+                def __enter__(self_inner):
+                    fake.log.append(("down", key))
+
+                def __exit__(self_inner, *a):
+                    fake.log.append(("up", key))
+            return Ctx()
+
+        def tap(self, key):
+            self.log.append(("tap", key))
+
+    keys = PynputKeys()
+    keys.kb = FakeController()
+    for letter, vk in (("a", 0x41), ("c", 0x43), ("v", 0x56)):
+        keys.kb.log.clear()
+        keys.hotkey(letter)
+        tapped = [k for op, k in keys.kb.log if op == "tap"]
+        assert len(tapped) == 1 and isinstance(tapped[0], keyboard.KeyCode)
+        assert tapped[0].vk == vk and tapped[0].char is None            # a key code, not a character
