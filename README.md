@@ -6,6 +6,20 @@ Employees paste contracts, customer lists and salary reports into ChatGPT and Cl
 
 Scanning, cleaning and restoring all happen on the employee's computer. The server only holds the policy and receives events that carry no content. It works on Hebrew and English.
 
+## Quick start (Windows)
+
+Requires Python 3.12 or later, Node.js and Chrome. From the repository folder, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1
+```
+
+The script installs everything, starts the server, the management console and the agent, connects the agent to the server and registers the browser extension. The first run takes a few minutes.
+
+**One manual step:** load the extension in Chrome (Chrome does not allow a script to do it). Open `chrome://extensions`, turn on *Developer mode*, choose *Load unpacked* and select the `extension` folder.
+
+Then open the console at http://localhost:5173 (development login: `admin` / `admin-dev-password`, plus a 6-digit code from an authenticator app; the secret is in [SETUP.md](SETUP.md)). Stop everything with `.\start.ps1 -Stop`. More detail: [Running it](#running-it) and [SETUP.md](SETUP.md) (Hebrew).
+
 ## Example
 
 | | Text |
