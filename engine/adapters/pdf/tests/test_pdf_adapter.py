@@ -236,3 +236,16 @@ def test_error_messages_do_not_contain_the_file_path(tmp_path, adapter):
         if content:
             bad.write_bytes(content)
         assert "דנה" not in adapter.extract(bad, "f").error.message
+
+
+def test_price_table_cells_keep_their_order_and_currency(adapter, tmp_path):
+    """Quantity and price are neighbours with no letter between them: the sign belongs to the price."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for x, text in ((440, "עוגנים"), (340, "1,450"), (240, "620 ₪"), (120, "899,000 ₪")):
+        page.insert_htmlbox(pymupdf.Rect(x, 100, x + 80, 125),
+                            f'<p dir="rtl" style="margin:0;font-size:11pt;text-align:right">{text}</p>')
+    ex = adapter.extract(save(doc, tmp_path / "t.pdf"), "f1")
+    assert " ".join("|".join(s.text for s in ex.segments).split()) in (
+        "עוגנים 1,450 620 ₪ 899,000 ₪", "עוגנים|1,450|620 ₪|899,000 ₪")
+    assert "1,450 620" not in "|".join(s.text for s in ex.segments)       # a space would make it one number

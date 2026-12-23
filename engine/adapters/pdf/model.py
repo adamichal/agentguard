@@ -13,6 +13,7 @@ from . import bidi
 
 TINY_POINTS = 2.0          # a glyph this small is not meant to be read
 SPACE_GAP = 0.15           # gap between glyphs, as a fraction of the font size, that means a space
+CELL_GAP = 1.0             # a gap this wide next to a number separates two table cells
 _WHITE = 0xFFFFFF
 
 # no TEXT_MEDIABOX_CLIP: text outside the page must be seen (and removed), not silently dropped
@@ -151,14 +152,36 @@ def _visual_with_spaces(line: list[Glyph]) -> list[Glyph | str]:
     return out
 
 
+def _cells(items: list[Glyph | str]) -> list[list[Glyph | str]]:
+    """Cut a line (visual order) at wide gaps next to a number or a currency sign.
+
+    In a price table the quantity and the price sit side by side with no letter between them. Read as
+    one run they come out in the wrong order and the currency sign lands on the quantity. A gap next to
+    a letter needs no cut: the order is the same, and an English phrase must stay in one piece.
+    """
+    cells: list[list[Glyph | str]] = [[]]
+    prev: Glyph | None = None
+    for item in items:
+        if isinstance(item, Glyph) and not item.c.isspace():
+            if (prev is not None and item.bbox[0] - prev.bbox[2] > CELL_GAP * max(item.size, prev.size)
+                    and not prev.c.isalpha() and not item.c.isalpha()):
+                cells.append([])
+            prev = item
+        cells[-1].append(item)
+    return cells
+
+
 def logical_line(line: list[Glyph], index: int) -> list[LChar]:
     base = bidi.base_direction([g.c for g in sorted(line, key=lambda g: g.stream)])
-    items = _visual_with_spaces(line)
     text_of = lambda x: x if isinstance(x, str) else x.c   # noqa: E731
+    cells = _cells(_visual_with_spaces(line))
     out: list[LChar] = []
-    for item, rtl in bidi.visual_to_logical(items, text_of, base):
-        c = text_of(item)
-        out.append(LChar(bidi.mirror(c) if rtl else c, None if isinstance(item, str) else item, index))
+    for cell in reversed(cells) if base == "R" else cells:
+        if out:
+            out.append(LChar("\t", None, index))      # not a space: "1,450 620" would read as one number
+        for item, rtl in bidi.visual_to_logical(cell, text_of, base):
+            c = text_of(item)
+            out.append(LChar(bidi.mirror(c) if rtl else c, None if isinstance(item, str) else item, index))
     return out
 
 
@@ -179,8 +202,11 @@ def segment_chars(block: Block, keep) -> list[LChar]:
     collapsed: list[LChar] = []
     for lc in out:
         if lc.c.isspace() and (not collapsed or collapsed[-1].c.isspace()):
+            if lc.c == "\t" and collapsed and lc.glyph is None:
+                collapsed[-1] = lc                    # the cell border wins over the space before it
             continue
-        collapsed.append(lc if not lc.c.isspace() or lc.c == " " else LChar(" ", lc.glyph, lc.line))
+        plain = not lc.c.isspace() or lc.c == " " or (lc.c == "\t" and lc.glyph is None)
+        collapsed.append(lc if plain else LChar(" ", lc.glyph, lc.line))
     while collapsed and collapsed[-1].c.isspace():
         collapsed.pop()
     return collapsed
