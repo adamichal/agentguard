@@ -1,0 +1,19 @@
+{
+  "file": "budget_clean.xlsx",
+  "coverage": "full",
+  "injection": false,
+  "must_find": [],
+  "must_not_find": [
+    "סעיף",
+    "רבעון 1",
+    "ציוד משרדי",
+    "הדרכות",
+    "תוכנה ורישוי",
+    "סה\"כ"
+  ],
+  "formulas": {
+    "תקציב 2027!F2": "=SUM(B2:E2)",
+    "תקציב 2027!B7": "=SUM(B2:B5)"
+  },
+  "notes": "no sensitive data: false-positive check; formulas must survive unchanged"
+}
