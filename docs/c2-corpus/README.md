@@ -18,6 +18,8 @@ To test another branch, such as `agam`, bring only this folder into it without c
 - `REFUSED`: no clean copy. The lines below it show which values were still in the copy.
 - `still visible`: a value from `expected.json` that is still readable in the clean copy. Dates are not listed there, because the default policy keeps them.
 
+The results below are from a run with #29 at `63f15a4`. #29 was merged with one more commit, so Excel totals and ruling 22631-06-16 may now be better.
+
 ## demo/: invented details
 
 The people, companies, ID numbers and phone numbers are made up. The two contracts are real government templates that we filled in.
