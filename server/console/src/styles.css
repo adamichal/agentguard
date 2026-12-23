@@ -1,0 +1,125 @@
+/* Visual design from the Stitch project "AgentGuard Hebrew Admin Console" (design/). Tokens copied from its Tailwind config. */
+:root {
+  --sidebar-bg:#12332B; --on-sidebar:#fff; --sidebar-muted:#B8D0C7; --sidebar-active:#1C4B3F; --sidebar-border:#235347;
+  --primary:#0F7B5A; --on-primary:#fff; --primary-container:#E6F4EF; --on-primary-container:#084C37;
+  --surface:#F4F6F5; --on-surface:#131E19; --lowest:#fff; --low:#EDF1EF; --container:#E4EAE7; --high:#DAE2DE;
+  --on-variant:#4B5953; --outline:#6E7A73; --line:#D4DDD9;
+  --warning:#904D00; --warning-container:#FEF3C7; --on-warning-container:#6E3900;
+  --error:#B91D20; --error-container:#FEE2E2; --on-error-container:#93000E;
+  --r-sm:6px; --r:8px; --r-md:12px; --r-lg:16px;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--surface); color:var(--on-surface); font-family:"Heebo","Segoe UI",Arial,sans-serif; font-size:16px; line-height:24px; -webkit-font-smoothing:antialiased; }
+h1,h2,h3,p { margin:0; }
+.muted { color:var(--on-variant); }
+.small { font-size:14px; line-height:20px; }
+.ltr { direction:ltr; unicode-bidi:isolate; }
+.icon { font-family:"Material Symbols Outlined"; font-weight:normal; font-style:normal; font-size:20px; line-height:1; display:inline-block; width:1em; height:1em; overflow:hidden; white-space:nowrap; direction:ltr; vertical-align:middle; flex-shrink:0; }
+.icon.flip { transform:scaleX(-1); }
+
+/* ---- shell: sidebar on the right (RTL) ---- */
+.shell { min-height:100vh; display:flex; }
+.sidebar { width:260px; flex-shrink:0; min-height:100vh; position:sticky; top:0; height:100vh; background:var(--sidebar-bg); color:var(--on-sidebar); display:flex; flex-direction:column; justify-content:space-between; border-inline-end:1px solid var(--sidebar-border); }
+.sidebar .top-part { padding:24px; display:flex; flex-direction:column; gap:32px; }
+.brand { display:flex; align-items:center; gap:12px; padding:4px 8px 0; }
+.brand img { width:40px; height:40px; border-radius:var(--r-md); object-fit:cover; }
+.brand .name { font-size:18px; line-height:26px; font-weight:600; direction:ltr; }
+.brand .sub { font-size:12px; line-height:16px; color:var(--sidebar-muted); }
+.nav { display:flex; flex-direction:column; gap:6px; }
+.nav button { display:flex; align-items:center; gap:12px; padding:10px 14px; border:0; border-radius:var(--r); background:none; color:var(--sidebar-muted); font:500 14px/20px "Heebo",sans-serif; cursor:pointer; text-align:start; transition:background-color 120ms ease-out,color 120ms ease-out; }
+.nav button:hover { background:var(--sidebar-active); color:var(--on-sidebar); }
+.nav button.active { background:var(--sidebar-active); color:var(--on-sidebar); }
+.sidebar .bottom-part { padding:24px; display:flex; flex-direction:column; gap:16px; border-top:1px solid var(--sidebar-border); }
+.privacy { padding:12px; border-radius:var(--r); background:rgba(28,75,63,.7); border:1px solid var(--sidebar-border); display:flex; gap:8px; align-items:flex-start; color:var(--sidebar-muted); font-size:12px; line-height:18px; font-weight:500; }
+.privacy .icon { font-size:18px; margin-top:2px; }
+.me { display:flex; align-items:center; justify-content:space-between; padding:0 4px; }
+.me .who { display:flex; align-items:center; gap:10px; font-size:13px; font-weight:500; }
+.avatar { width:32px; height:32px; border-radius:50%; background:var(--sidebar-active); display:flex; align-items:center; justify-content:center; }
+.avatar .icon { font-size:18px; }
+.icon-btn { border:0; background:none; color:var(--sidebar-muted); padding:6px; border-radius:var(--r); cursor:pointer; display:inline-flex; }
+.icon-btn:hover { background:var(--sidebar-active); color:var(--on-sidebar); }
+main.page { flex:1; min-width:0; padding:32px; display:flex; flex-direction:column; gap:28px; }
+main.page.padbottom { padding-bottom:110px; }
+
+/* ---- page parts ---- */
+.page-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; }
+.page-header h1 { font-size:28px; line-height:36px; font-weight:700; }
+.page-header p { font-size:14px; line-height:20px; color:var(--on-variant); margin-top:4px; }
+.card { background:var(--lowest); border:1px solid var(--line); border-radius:var(--r-md); padding:24px; display:flex; flex-direction:column; gap:16px; }
+.card.flush { padding:0; gap:0; overflow:hidden; }
+.card h2 { font-size:18px; line-height:26px; font-weight:600; }
+.card-head { padding:16px 24px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+.card-head h2 { font-size:18px; }
+.toolbar { padding:24px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; align-items:flex-end; gap:16px; }
+.row { display:flex; gap:16px; align-items:flex-end; flex-wrap:wrap; }
+.row.center { align-items:center; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:16px; }
+.two { display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:16px; align-items:start; }
+
+/* ---- form controls ---- */
+label { display:flex; flex-direction:column; gap:6px; font-size:13px; line-height:18px; font-weight:500; color:var(--on-variant); }
+label.check { flex-direction:row; align-items:center; gap:10px; font-size:14px; color:var(--on-surface); }
+input, select, textarea, button { font-family:inherit; font-size:14px; }
+input:not([type=checkbox]), select, textarea { padding:9px 12px; border:1px solid var(--line); border-radius:var(--r); background:var(--lowest); color:var(--on-surface); line-height:20px; }
+input:focus, select:focus, textarea:focus { outline:none; border-color:var(--primary); box-shadow:0 0 0 1px var(--primary); }
+input[type=checkbox] { width:16px; height:16px; accent-color:var(--primary); }
+input.narrow { width:90px; }
+input.mono-code, .mono { font-family:"JetBrains Mono",monospace; }
+
+/* ---- buttons ---- */
+button { cursor:pointer; }
+.btn, button.primary, button.secondary { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:10px 24px; border-radius:var(--r); font:500 14px/20px "Heebo",sans-serif; transition:background-color 120ms ease-out; border:1px solid var(--line); background:var(--lowest); color:var(--on-surface); }
+button.primary { background:var(--primary); border-color:var(--primary); color:var(--on-primary); }
+button.primary:hover:not(:disabled) { background:var(--on-primary-container); border-color:var(--on-primary-container); }
+button.secondary:hover:not(:disabled), .btn:hover:not(:disabled) { background:var(--container); }
+button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+button:disabled { opacity:.5; cursor:default; }
+button.link { border:0; background:none; color:var(--primary); padding:4px 8px; font:500 14px/20px "Heebo",sans-serif; border-radius:var(--r-sm); }
+button.link:hover { background:var(--primary-container); }
+button.link.danger { color:var(--error); } button.link.danger:hover { background:var(--error-container); }
+.seg { display:inline-flex; border:1px solid var(--line); background:var(--low); border-radius:var(--r-md); padding:4px; }
+.seg button { border:0; background:none; padding:8px 16px; border-radius:var(--r); font:500 14px/20px "Heebo",sans-serif; color:var(--on-variant); }
+.seg button.on { background:var(--primary); color:var(--on-primary); }
+
+/* ---- tables ---- */
+.table-wrap { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; text-align:start; }
+thead { background:var(--low); border-bottom:1px solid var(--line); }
+th { padding:12px 16px; font-size:13px; line-height:18px; font-weight:500; color:var(--on-variant); text-align:start; white-space:nowrap; }
+td { padding:12px 16px; border-bottom:1px solid var(--line); font-size:14px; line-height:20px; vertical-align:middle; }
+tbody tr:last-child td { border-bottom:0; }
+tbody tr:hover { background:var(--surface); }
+td input:not([type=checkbox]), td select { width:100%; min-width:120px; }
+td input.narrow { width:90px; min-width:0; }
+.empty-row { color:var(--on-variant); text-align:center; padding:32px 16px; }
+
+/* ---- badges, banners ---- */
+.badge { display:inline-flex; align-items:center; padding:2px 10px; border-radius:9999px; font-size:12px; line-height:16px; font-weight:500; white-space:nowrap; background:var(--container); color:var(--on-variant); }
+.badge.ok { background:var(--primary-container); color:var(--on-primary-container); }
+.badge.warn { background:var(--warning-container); color:var(--on-warning-container); }
+.badge.bad { background:var(--error-container); color:var(--on-error-container); }
+.banner { padding:16px; border-radius:var(--r-md); display:flex; align-items:center; gap:12px; font-size:14px; line-height:20px; }
+.banner.success { background:var(--primary-container); border:1px solid var(--primary); color:var(--on-primary-container); }
+.banner.info { background:var(--primary-container); border:1px solid var(--line); color:var(--on-primary-container); }
+.banner.error { background:var(--error-container); border:1px solid var(--error); color:var(--on-error-container); white-space:pre-line; }
+.banner .icon { font-size:20px; }
+.banner.stack { flex-direction:column; align-items:flex-start; gap:8px; }
+.code-box { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px; border-radius:var(--r-md); background:var(--low); border:1px solid var(--line); }
+.code-box .code { font:500 28px/36px "JetBrains Mono",monospace; letter-spacing:.06em; direction:ltr; user-select:all; color:var(--on-surface); }
+.chips { display:flex; flex-wrap:wrap; gap:8px; } .chip { background:var(--primary-container); color:var(--on-primary-container); padding:4px 12px; border-radius:9999px; font-size:14px; direction:ltr; }
+.empty-state { text-align:center; padding:48px 16px; color:var(--on-variant); }
+
+/* ---- sticky save bar ---- */
+.savebar { position:fixed; bottom:0; inset-inline-start:260px; inset-inline-end:0; background:var(--lowest); border-top:1px solid var(--line); padding:14px 32px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; z-index:5; }
+
+/* ---- login ---- */
+.login { min-height:100vh; display:grid; place-items:center; padding:32px; }
+.login .card { width:100%; max-width:440px; padding:32px; gap:24px; }
+.login header { display:flex; flex-direction:column; align-items:center; text-align:center; gap:12px; }
+.login header img { width:48px; height:48px; border-radius:var(--r-md); object-fit:cover; }
+.login header h1 { font-size:22px; line-height:30px; font-weight:600; direction:ltr; }
+.login form { display:flex; flex-direction:column; gap:16px; }
+.login .totp { font:500 22px/30px "JetBrains Mono",monospace; text-align:center; letter-spacing:.2em; padding:12px 16px; }
+.login footer { padding-top:16px; border-top:1px solid var(--line); display:flex; gap:8px; align-items:flex-start; font-size:14px; line-height:20px; color:var(--on-variant); }
+.login footer .icon { font-size:18px; margin-top:1px; }
+.login .primary { width:100%; }

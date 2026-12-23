@@ -1,0 +1,1 @@
+#It just signals to Python that the app folder is a package
