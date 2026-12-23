@@ -468,6 +468,7 @@ def test_company_name_in_quotes_is_found_but_a_page_number_is_not():
     assert not [g for g in _cats("סכום מחירי הפריטים בעמ' 5") if g[0] == "ORG"]
     assert not [g for g in _cats("האם פרק ג בעמ 74 זהה") if g[0] == "ORG"]
     assert ("ORG", 'אלפא בע"מ') in _cats('אלפא בע"מ 512345679')                 # a number after בע"מ is fine
+    assert not [g for g in _cats("אישור מחברת בזק לגבי מתקן") if g[0] == "ORG"]          # too short, see _orgs
     for text in ["אישור מחברת חשמל לגבי העבודה", "משטרה, בזק, חברת חשמל וכו'"]:
         assert not [g for g in _cats(text) if g[0] == "ORG" and g[1] in ("לגבי", "וכו'")], _cats(text)
 

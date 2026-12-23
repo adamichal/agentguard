@@ -233,6 +233,8 @@ def _orgs(text: str) -> list[RawHit]:
             words.pop()                                    # "חברת בזק לגבי" -> בזק
         if not words or words[0] in L.STOP_HE or words[0] in L.ORG_GENERIC_HE:
             continue
+        if len(words) == 1 and _is_he(words[0]) and len(words[0]) < 4:
+            continue        # "חברת בזק": too short to mark everywhere it appears, so the copy would be refused
         if (generic or m.group("h") in ("חברת", "קבוצת", "עמותת")) and words[0].startswith("ה") \
                 and not (generic and len(words[0]) >= 4 and words[0] not in L.STOP_HE and len(words) == 1):
             continue                                       # "חברת הביטוח" = a generic noun
