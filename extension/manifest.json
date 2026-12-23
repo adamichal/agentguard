@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "AgentGuard POC",
+  "version": "0.3",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAr7rNl7ufI72c+8lk+9xE8ZXbGTHQiEp5mJdbRGD1xZVUDTsGyMKf1BD8E/rehznf+gF3MU+YRZ+dQ93MF+ioYoCQhQF9hgs6XjbGCBgqj5mytX+iET8wgX81bNyj5dq2Ti/eG4DVgA98vmumwOcjAijU1uj+O0eayFAjfI8ScFyqi3bnvRSnzADm3vpEdIfo87Dex08twoGqjqBQrkbKHjV3ijmX5BYuUJHYHJtEHPAskQA/OOWj1mncT3OfRgx2QwKPDBPL5rfjsS/L4uEWMR9IzHD4dpVcS1jBRbYUzcVEt0HpHM6pF9Ak9nGAN9HaEKmR1Rqy/C//ou68o3U2GwIDAQAB",
+  "permissions": ["nativeMessaging"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*"
+      ],
+      "js": [
+        "sites.js",
+        "agentcontract.js",
+        "agentclient.js",
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}
