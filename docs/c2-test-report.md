@@ -44,7 +44,7 @@ The court rulings name real people. They were used for local testing only. Their
 Both were tested together on `main`, with all 17 files. #29 was tested at `63f15a4`. Engine, contract and integration tests: 352 passed, 3 skipped (Linux).
 
 - **#28 (PDF price tables): merged to `main` on 23.12, after the run in the tables above.** The bid PDF is now correct: every price is replaced and the quantities stay.
-- **#29 (detector): can be merged before the demo, with one known trade-off.**
+- **#29 (detector): merged to `main` on 23.12, with one known trade-off.**
   - It now finds all the names listed below, and company numbers with a valid check digit.
   - Ruling 21879-07-19 now gets a clean copy.
   - Ruling 22631-06-16 is still refused, only because of `פרויקט דנן"`: the closing quote is part of the word, so it does not match the stop-list. Strip it before the comparison.
@@ -53,7 +53,7 @@ Both were tested together on `main`, with all 17 files. #29 was tested at `63f15
 
 ## Open gaps
 
-**Agam, detector** (on `main`; #29 closes the first two, except the names above)
+**Agam, detector** (before #29, which closes the first two, except the names above)
 - Missed names: `גדעון שקולניק` (also after `מר`), `מתניה אפרתי`, and `רונית אלקיים` after `עו"ד`.
 - Company numbers (`ח.פ. 512345679`) have no category, so they are never masked.
 - The place name `תחנת הגפן` in the engineering opinion is missed, also with #29.
