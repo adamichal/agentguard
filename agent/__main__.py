@@ -20,7 +20,7 @@ from agent.desktop.supervisor import CaptureSupervisor
 from agent.pipeline import config
 from agent.pipeline.assembly import build_service
 from agent.pipeline.pipe_server import PipeServer
-from agent.tray import Tray, status_view
+from agent.tray import Tray, reporter_auth_failed, status_view
 
 
 def run_module(module: str, argv: list[str]) -> int:
@@ -84,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
             stop.wait()
         else:
             tray = Tray(lambda: status_view(capture.status if capture else "running", service.progress,
-                                            capture is not None),
+                                            capture is not None, reporter_auth_failed(service.reporter)),
                         config.data_dir() / "vault.db", stop.set, config.data_dir())
             tray.run()
     except KeyboardInterrupt:
@@ -94,6 +94,9 @@ def main(argv: list[str] | None = None) -> int:
             capture.stop()
         server.stop()
         service.policies.stop()
+        close = getattr(service.reporter, "close", None)
+        if close:
+            close(flush_timeout=3)                      # send what is queued, at most 3 seconds; the rest waits on disk
     return 0
 
 

@@ -50,6 +50,36 @@ def build_engine(work: Path, use_mock: bool, retention_days: int = 7) -> RealEng
     return RealEngine(adapters, detector, planner, vault, work)
 
 
+def _import_reporter():
+    """Shai's library lives in server/reporter. Installed or packaged it is importable; in a source checkout it is added to the path."""
+    try:
+        import agentguard_reporter
+    except ImportError:
+        src = str(Path(__file__).resolve().parents[2] / "server" / "reporter")
+        sys.path.append(src)
+        try:
+            import agentguard_reporter
+        finally:
+            sys.path.remove(src)        # that folder also holds a package called `tests`, which must not shadow ours
+    return agentguard_reporter
+
+
+def build_reporter(ident: dict, data_dir: Path, protector=None):
+    """Enrolled (server address stored): a durable queue sent to the server. Not enrolled: a local JSONL, as before.
+    The token is read from the identity on every send, so a new enrollment is used without restarting the agent."""
+    if not ident.get("server_url"):
+        return JsonlReporter(data_dir / "events.jsonl")
+    try:
+        lib = _import_reporter()
+        transport = lib.HttpTransport(ident["server_url"], token_provider=lambda: load_device_token(config.load_identity()))
+        return lib.QueuedReporter(data_dir / "events.db", transport, protector=protector,
+                                  on_auth_failed=lambda: log.warning("the server refused the device token: events stay queued; "
+                                                                     "enroll again (python -m agent enroll)"))
+    except Exception as e:                      # noqa: BLE001 - never stop the agent because of the reporter; type only, no content
+        log.error("event reporter unavailable (%s): events are kept in a local file", type(e).__name__)
+        return JsonlReporter(data_dir / "events.jsonl")
+
+
 def build_service(use_mock: bool = False, headless: bool = False) -> AgentService:
     ident = config.load_identity()
     work = config.work_dir()
@@ -59,5 +89,5 @@ def build_service(use_mock: bool = False, headless: bool = False) -> AgentServic
     worker = AutoApproveWorker() if headless else SubprocessWorker()
     days = getattr(policies.current(), "mapping_retention_days", 7)     # the vault purges old mappings when it opens
     return AgentService(build_engine(work, use_mock, days), policies, worker,
-                        JsonlReporter(config.data_dir() / "events.jsonl"), work,
+                        build_reporter(ident, config.data_dir()), work,
                         ident["device_id"], ident["employee_id"])

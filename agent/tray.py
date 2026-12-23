@@ -15,12 +15,24 @@ from agent.pipeline.procs import module_cmd, module_cwd
 GREEN, YELLOW, RED = (46, 160, 67), (210, 153, 34), (207, 34, 46)
 
 
-def status_view(capture_status: str, progress: tuple[int, int] | None, capture_enabled: bool = True) -> tuple[str, tuple]:
+def reporter_auth_failed(reporter) -> bool:
+    """True when the server refused this device's token (revoked or re-enrolled elsewhere). Events stay queued on disk."""
+    status = getattr(reporter, "status", None)
+    try:
+        return bool(status and status().get("auth_failed"))
+    except Exception:  # noqa: BLE001 - the tray must never fail because of the reporter
+        return False
+
+
+def status_view(capture_status: str, progress: tuple[int, int] | None, capture_enabled: bool = True,
+                server_refused: bool = False) -> tuple[str, tuple]:
     """(text, colour). Down capture is RED: the employee must see that desktop protection is off."""
     if capture_enabled and capture_status != "running":
         return "AgentGuard: הגנת שולחן העבודה כבויה (מתחבר מחדש)", RED
     if progress:
         return f"AgentGuard: סורק {progress[0]} מתוך {progress[1]}", YELLOW
+    if server_refused:
+        return "AgentGuard: פעיל, אך השרת דחה את ההתקן (נדרשת רישום מחדש)", YELLOW
     return "AgentGuard: פעיל", GREEN
 
 
