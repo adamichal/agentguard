@@ -101,6 +101,13 @@ function findBox() {
   return document.querySelector(SITE.box) || boxFrom(document.activeElement);
 }
 
+// The box that belongs to a send button: the one in the same form (an "edit message" box is not the
+// main one), else the site's box, else the focused one.
+function boxForButton(btn) {
+  const form = btn.closest("form");
+  return form?.querySelector(SITE.box) || form?.querySelector(AG_GENERIC_BOX) || findBox();
+}
+
 function replaceText(box, text) {
   box.focus();
   if (box.tagName === "TEXTAREA") {
@@ -231,13 +238,13 @@ async function intercept(e, box) {
   if (busy) return;                              // already scanning; swallow the repeat
   busy = true;
   const files = pendingFiles.slice();
-  log("held:", text, "files:", names(files));   // TEMP DEBUG: delete after system tests - logs the user's original text and file names
+  log("held: text chars", norm(text).length, "files", files.length);
   try {
     const scannable = files.filter(isScannable);
     const unscanned = files.filter((f) => !isScannable(f));
 
     if (unscanned.length && !(await confirmUnscanned(unscanned))) {
-      log("user cancelled: unscanned files", names(unscanned));   // TEMP DEBUG: delete after system tests - logs file names
+      log("user cancelled: unscanned files", unscanned.length);
       setBadge("השליחה בוטלה; הקבצים נשארו ברשימה", "amber");
       return;                                    // nothing was sent; the held files stay so the user can remove them
     }
@@ -261,7 +268,7 @@ async function intercept(e, box) {
         return;
       }
     }
-    log("agent replied:", reply.decision, "files:", names(reply.files));   // TEMP DEBUG: delete after system tests - logs file names
+    log("agent replied:", reply.decision, "files", reply.files.length);
 
     if (reply.decision !== "release") {
       dropPending(files.length);
@@ -270,10 +277,10 @@ async function intercept(e, box) {
     }
 
     const cleanFiles = [...reply.files, ...unscanned];   // approved-as-is files travel unchanged
-    const replyText = reply.text ?? "";          // null: the agent changed no text
+    const replyText = reply.text ?? text;        // null: the agent changed no text, keep what the user typed
     if (norm(text) || norm(replyText)) replaceText(box, replyText);   // file-only: nothing to replace
     if (norm(getText(box)) !== norm(replyText)) {
-      log("replace failed. box has:", getText(box));   // TEMP DEBUG: delete after system tests - logs the text in the box
+      log("replace failed");
       if (norm(text)) replaceText(box, text);    // roll back: the user's own text returns
       setBadge("החלפת הטקסט נכשלה, ההודעה לא נשלחה", "red");
       return;
@@ -287,13 +294,13 @@ async function intercept(e, box) {
         return;
       }
       dropPending(files.length);
-      log(`clean files attached via ${way}:`, names(cleanFiles));   // TEMP DEBUG: delete after system tests - logs file names
+      log(`clean files attached via ${way}:`, cleanFiles.length);
       await sleep(500);
     }
 
     await resend(box, !!norm(replyText));
     markDelivered();                             // the site got the message: start the rebind window now, not before the scan
-    log("sent:", replyText);   // TEMP DEBUG: delete after system tests - logs the clean text that was sent
+    log("sent: text chars", norm(replyText).length);
     setBadge("פעיל", "green");
   } catch (err) {
     log("send error:", err.message);
@@ -343,6 +350,7 @@ function renderChips() {
   sendBtn.addEventListener("click", (ev) => {
     const box = findBox();
     if (box) intercept(ev, box);
+    else setBadge("תיבת הטקסט לא זוהתה, ההודעה לא נשלחה", "red");
   });
   bar.replaceChildren(sendBtn, ...pendingFiles.map((file) => {
     const chip = document.createElement("span");
@@ -371,7 +379,7 @@ function renderChips() {
 
 function holdFiles(files) {
   if (busy) {
-    setBadge("לא ניתן להוסיף קבצים בזמן בדיקה; נסי שוב לאחר מכן", "amber");
+    setBadge("לא ניתן להוסיף קבצים בזמן בדיקה; יש לנסות שוב לאחר מכן", "amber");
     return false;
   }
   if (BLOCK_IMAGES && files.some((f) => f.type.startsWith("image/"))) {
@@ -447,7 +455,7 @@ function onFilePicked(e) {
 
   e.stopImmediatePropagation();
   input.value = "";
-  if (holdFiles(files)) log("file picked (held locally):", names(files));   // TEMP DEBUG: delete after system tests - logs file names
+  if (holdFiles(files)) log("file picked (held locally):", files.length);
 }
 
 // 2) drag and drop
@@ -460,7 +468,7 @@ function onDrop(e) {
   e.stopImmediatePropagation();
   const { target, clientX, clientY } = e;
   clearDragHover(target, { clientX, clientY });
-  if (holdFiles(files)) log("file dropped (held locally):", names(files));   // TEMP DEBUG: delete after system tests - logs file names
+  if (holdFiles(files)) log("file dropped (held locally):", files.length);
 }
 
 // 3) paste (Ctrl+V of a copied file or screenshot)
@@ -471,7 +479,59 @@ function onPaste(e) {
 
   e.preventDefault();
   e.stopImmediatePropagation();
-  if (holdFiles(files)) log("file pasted (held locally):", names(files));   // TEMP DEBUG: delete after system tests - logs file names
+  if (holdFiles(files)) log("file pasted (held locally):", files.length);
+}
+
+// ---------------------------------------------------------------- restore the AI's answer
+// The AI answers with tokens (PERSON_001 ...). Once the answer stops changing, the text nodes that
+// hold a token go to the agent (restore_text) and are replaced with the original values, in the page
+// only. Nothing is logged and nothing leaves the machine except to the local agent.
+const TOKEN_RE = /\b(?:PERSON|ORG|LOC|PROJECT|ID|CARD|IBAN|ACCOUNT|PHONE|EMAIL|TERM)_[0-9]{3,}\b/;   // = TOKEN_REGEX in the contracts
+const RESTORE_QUIET_MS = 1200;      // the answer is still streaming until the page is quiet this long
+let restoreTimer = null;
+let restoring = false;
+const tried = new WeakMap();      // text node -> the text we last sent for it
+
+function answerTextNodes() {
+  if (!SITE.answer) return [];
+  const out = [];
+  for (const root of document.querySelectorAll(SITE.answer)) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (TOKEN_RE.test(n.nodeValue)) out.push(n);
+    }
+  }
+  return out;
+}
+
+async function restoreAnswers() {
+  if (restoring) return;
+  restoring = true;
+  try {
+    const conversation = urlId ? { conversation_id: urlId } : null;   // no id: the agent picks the scope from the tokens
+    for (const node of answerTextNodes()) {
+      const before = node.nodeValue;
+      if (tried.get(node) === before) continue;      // already asked about exactly this text
+      tried.set(node, before);
+      try {
+        const res = await AG_CLIENT.restore({ app: SITE.app, text: before, conversation });
+        if (res.replaced > 0 && node.isConnected && node.nodeValue === before) node.nodeValue = res.text;
+      } catch (err) {
+        log("restore failed:", err.code);     // the answer stays as the AI wrote it
+        return;
+      }
+    }
+  } finally {
+    restoring = false;
+  }
+}
+
+function watchAnswers() {
+  if (!SITE.answer) return;
+  new MutationObserver(() => {
+    clearTimeout(restoreTimer);
+    restoreTimer = setTimeout(restoreAnswers, RESTORE_QUIET_MS);
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 }
 
 // ---------------------------------------------------------------- early detection (self-check)
@@ -509,6 +569,7 @@ function main() {
   }
   log("loaded for", SITE.app);
   healthCheck();
+  watchAnswers();
 
   // Enter (not Shift+Enter, not in the middle of typing with an IME)
   document.addEventListener("keydown", (e) => {
@@ -518,9 +579,18 @@ function main() {
   }, true);
 
   // click on the send button
+  // Never let a send click through when we cannot find the text box: block it and say so.
   document.addEventListener("click", (e) => {
-    if (!e.target.closest?.(SITE.send)) return;
-    intercept(e, findBox());
+    const btn = e.target.closest?.(SITE.send);
+    if (!btn || bypass) return;
+    const box = boxForButton(btn);
+    if (!box) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setBadge("תיבת הטקסט לא זוהתה, ההודעה לא נשלחה", "red");
+      return;
+    }
+    intercept(e, box);
   }, true);
 
   // safety net: any form submit that carries a text box

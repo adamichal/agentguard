@@ -7,6 +7,7 @@
 // fileInput - optional site-specific file picker selector
 // inject  - optional order for handing scanned files back to the site
 // conversation - regex on location.pathname; group 1 is the conversation id (no match = a new chat, no id yet)
+// answer - the AI's answer elements (tokens in them are turned back into the original values); NOT yet checked on the real pages
 // checked - date the selectors were checked against the real page; null = not checked yet
 
 globalThis.AG_SITES = [
@@ -17,6 +18,7 @@ globalThis.AG_SITES = [
     box: "form[data-chatgpt-composer] [contenteditable='true'], textarea[data-mobile-composer-prompt]",
     send: "form[data-chatgpt-composer] button[type='submit'], button[data-composer-submit]",
     resend: "form",
+    answer: "[data-message-author-role='assistant']",
     conversation: /\/(?:c|uc)\/([\w-]+)/,        // /c/<id>, /uc/<id>, also /g/<gpt>/c/<id>
     checked: "2026-12-13",
   },
@@ -28,6 +30,7 @@ globalThis.AG_SITES = [
     resend: "button",
     fileInput: "input[type='file'][data-testid='file-upload']",
     inject: ["input", "paste", "drop"],
+    answer: ".font-claude-response, [data-is-streaming]",
     conversation: /\/chat\/([\w-]+)/,             // /chat/<id>; a new chat is /new
     checked: "2026-12-14",
   },
@@ -38,6 +41,7 @@ globalThis.AG_SITES = [
     send: "[data-test-id='send-button-container'] button",
     resend: "button",
     inject: ["input", "paste", "drop"],
+    answer: "model-response, message-content",
     conversation: /\/app\/([\w-]+)/,              // /u/<n>/app/<id>; a new chat is /u/<n>/app (the /u/<n> account part is ignored)
     checked: "2026-12-14",
   },

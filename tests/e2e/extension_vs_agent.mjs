@@ -87,7 +87,7 @@ function makeExtension(hostCmd, hostArgs) {
   for (const n of ["agentcontract.js", "agentclient.js"]) {
     vm.runInContext(fs.readFileSync(path.join(EXT, n), "utf8"), content, { filename: n });
   }
-  return { client: content.AG_CLIENT, kill: () => natives.forEach((p) => p.kill()) };
+  return { client: content.AG_CLIENT, contract: content.AG_AGENT_CONTRACT, kill: () => natives.forEach((p) => p.kill()) };
 }
 
 const bytesOf = async (file) => Buffer.from(await file.arrayBuffer());
@@ -153,6 +153,18 @@ async function test(name, fn) {
       (e) => e.code === "unsupported_type");
     assert.equal(ext.client.fileType(new File([], "a.exe")), null);
     assert.equal(ext.client.fileType(new File([], "report.docx")), "docx");
+  });
+
+  await test("restore_text goes out with app and conversation_id and the restored answer comes back", async () => {
+    const r = await ext.client.restore({ app: "claude", text: "hello PERSON_001", conversation: { conversation_id: "c1" } });
+    assert.equal(r.text, "hello PERSON_001");   // the mock keeps no vault
+    assert.equal(r.replaced, 0);
+    const C = ext.contract;
+    const m = C.restoreText("r1", "x", "claude", { conversation_id: "c1" });
+    assert.equal(m.app, "claude");
+    assert.equal(m.conversation_id, "c1");
+    assert.ok(C.isToAgent(m));
+    assert.ok(C.isToAgent(C.restoreText("r2", "x")));   // no app, no conversation: allowed
   });
 
   await test("requests in parallel do not mix", async () => {

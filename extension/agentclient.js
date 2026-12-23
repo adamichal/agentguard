@@ -150,5 +150,31 @@
     });
   }
 
-  globalThis.AG_CLIENT = Object.freeze({ scan, fileType, AgentError });
+  // Put the original values back into text that came from the AI (tokens -> values).
+  // Resolves { text, replaced }; rejects with AgentError. Never needed for sending, so a failure only
+  // means the answer stays as the AI wrote it.
+  function restore({ app, text, conversation = null }) {
+    return new Promise((resolve, reject) => {
+      const reqId = crypto.randomUUID();
+      const port = chrome.runtime.connect({ name: "agentguard-scan" });
+      let settled = false;
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        port.disconnect();
+        fn(value);
+      };
+      const timer = setTimeout(() => finish(reject, new AgentError("timeout", "agent timeout")), 15000);
+      port.onMessage.addListener((msg) => {
+        if (msg.req_id !== reqId) return;
+        if (msg.type === "restored") finish(resolve, { text: msg.text, replaced: msg.replaced });
+        else if (msg.type === "error") finish(reject, new AgentError(msg.error.code, msg.error.message));
+      });
+      port.onDisconnect.addListener(() => finish(reject, new AgentError("agent_unavailable", "connection lost")));
+      port.postMessage(C.restoreText(reqId, text, app, conversation));
+    });
+  }
+
+  globalThis.AG_CLIENT = Object.freeze({ scan, restore, fileType, AgentError });
 })();

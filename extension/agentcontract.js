@@ -46,7 +46,7 @@
       && m.files.every(isFileMeta) && isOptStr(m.text) && isConversation(m),
     file_chunk: (m) => isStr(m.file_id) && isNat(m.seq) && isStr(m.data_b64),
     cancel: () => true,
-    restore_text: (m) => isStr(m.text) && isConversation(m),
+    restore_text: (m) => isStr(m.text) && (m.app === undefined || m.app === null || APPS.includes(m.app)) && isConversation(m),
     // ---- agent -> extension
     hello_ack: (m) => isStr(m.agent_version) && isNat(m.policy_version)
       && isRecord(m.sites) && Object.values(m.sites).every((h) => Array.isArray(h) && h.every(isStr)),
@@ -95,7 +95,8 @@
     fileChunk: (reqId, fileId, seq, dataB64) =>
       ({ ...envelope("file_chunk", reqId), file_id: fileId, seq, data_b64: dataB64 }),
     cancel: (reqId) => envelope("cancel", reqId),
-    restoreText: (reqId, text, conversation = null) =>
-      ({ ...envelope("restore_text", reqId), text, ...conversationFields(conversation) }),
+    // app and conversation_id are optional; with neither, the agent picks the scope from the tokens in text.
+    restoreText: (reqId, text, app = null, conversation = null) =>
+      ({ ...envelope("restore_text", reqId), text, ...(app ? { app } : {}), ...conversationFields(conversation) }),
   });
 })();
