@@ -243,3 +243,6 @@ dist/
 #   2. replace the admin that is created from .env on first start with a real admin registration (the manager signs up
 #      and sets their own password and TOTP), and make production refuse the development values;
 #   3. merge with Squash so the database does not stay in main's history.
+
+# the development server database is local only (see the note above): never commit it
+server/api/*.db
