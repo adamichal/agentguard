@@ -81,3 +81,13 @@ def test_hidden_value_whose_visible_copy_was_replaced_is_still_checked():
                        segments=[_seg(0, "דנה לוי"), _seg(1, "דנה לוי", True)])
     o = op(1, "f1:0", 0, 7, "PERSON_001", "pseudonymize")
     assert "hidden:f1:1" in ops.removed_values(ex, EditPlan(file_id="f1", ops=[o]), [o])
+
+
+def test_hidden_value_inside_a_longer_visible_one_is_neither_excused_nor_a_residue():
+    """Agam's case: a hidden cell 1500 next to a visible 15000."""
+    ex = ExtractResult(file_id="f1", file_type=FileType.XLSX, coverage=Coverage(status="full"),
+                       segments=[_seg(0, "15000"), _seg(1, "1500", True)])
+    removed = ops.removed_values(ex, EditPlan(file_id="f1", ops=[]), [])
+    assert removed == {"hidden:f1:1": "1500"}
+    assert not ops.find_residues([_seg(0, "15000")], removed)
+    assert ops.find_residues([_seg(0, "15000"), _seg(1, "1500", True)], removed)      # the strip failed

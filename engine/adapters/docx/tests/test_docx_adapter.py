@@ -284,3 +284,21 @@ def test_plain_document_is_still_fully_covered(tmp_path, adapter):
     d = docx.Document()
     d.add_paragraph("שלום")
     assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "full"
+
+
+@pytest.mark.parametrize("ctype,xml", [
+    ("application/vnd.ms-office.classificationlabels+xml",
+     '<l:labelList xmlns:l="http://schemas.microsoft.com/office/2020/mipLabelMetadata"><l:label id="{1-2}"/>'
+     '</l:labelList>'),
+    ("application/xml", '<ct:contentTypeSchema ct:name="Document" '
+     'xmlns:ct="http://schemas.microsoft.com/office/2006/metadata/contentType"/>'),
+    ("application/xml", '<F xmlns="http://schemas.microsoft.com/sharepoint/v3/contenttype/forms">'
+     '<Display>DocumentLibraryForm</Display></F>'),
+    ("application/xml", '<p:properties xmlns:p="http://schemas.microsoft.com/office/2006/metadata/properties" '
+     'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><documentManagement><x xsi:nil="true"/>'
+     '</documentManagement></p:properties>'),
+], ids=["sensitivity_label", "content_type", "forms", "empty_properties"])
+def test_office_boilerplate_parts_do_not_open_the_window(tmp_path, adapter, ctype, xml):
+    d = docx.Document()
+    d.part.relate_to(Part(PackURI("/word/x9.xml"), ctype, xml.encode(), d.part.package), _REL + "customXml")
+    assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "full"

@@ -296,3 +296,17 @@ def test_error_messages_carry_no_content(tmp_path):
     assert err is not None and err.code == "corrupt_file"
     for secret in ("israel", "secret_project", "ישראל", str(tmp_path)):
         assert secret not in err.message
+
+
+def test_hidden_number_inside_a_longer_visible_one_does_not_block_the_file(tmp_path):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["15000"])
+    ws.append(["1500"])
+    ws.row_dimensions[2].hidden = True
+    src, adapter = tmp_path / "n.xlsx", XlsxAdapter()
+    wb.save(src)
+    ex = adapter.extract(src, "f")
+    assert [s.text for s in ex.segments if s.hidden and s.location.part == "cell"] == ["1500"]
+    res = adapter.apply(src, ex, EditPlan(file_id="f", ops=[]), tmp_path / "c.xlsx")
+    assert res.residue_check_passed and not res.residues
