@@ -73,7 +73,11 @@ def _near(text: str, start: int, end: int, words: re.Pattern, window: int = 40) 
                 or words.search(text[end:end + 15]))
 
 
-ID_CONTEXT = re.compile(r'ת(?:""?|״)ז|ת\.ז|תעודת\s+זהות|מספר\s+זהות|\bID\b|\bI\.D\b|identity', re.I)
+# ID context, including company and dealer numbers (same 9 digits and check digit): ח.פ. / ח"פ / ע.מ. /
+# עוסק מורשה / מספר חברה / company number. No separate category in the contracts: they are reported as NATIONAL_ID.
+ID_CONTEXT = re.compile(r'ת(?:""?|״)ז|ת\.ז|תעודת\s+זהות|מספר\s+זהות|\bID\b|\bI\.D\b|identity'
+                        r'|ח\.\s?פ|ח(?:""?|״)פ|ע\.\s?מ\.|ע(?:""?|״)מ|עוסק\s+מורשה|עוסק\s+פטור'
+                        r'|(?:מספר|מס[\'׳.])\s*(?:חברה|עוסק|תאגיד)|company\s+(?:no|number|reg)|\bVAT\b', re.I)
 CARD_CONTEXT = re.compile(r'כרטיס|אשראי|ויזה|מאסטרקארד|ישראכרט|אמריקן|דיינרס|credit|card|visa|'
                           r'mastercard|amex', re.I)
 IBAN_CONTEXT = re.compile(r'IBAN|חשבון|account', re.I)

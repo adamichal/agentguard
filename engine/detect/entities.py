@@ -43,7 +43,7 @@ def _strip_prefix(word: str, known: set[str]) -> str | None:
 
 
 # ------------------------------------------------------------------ PERSON
-_TOKEN_RE = re.compile(rf"{HW}|[A-Za-z][A-Za-z'\-\.]*|\d+|[^\s]")
+_TOKEN_RE = re.compile(rf"{HWH}|[A-Za-z][A-Za-z'\-\.]*|\d+|[^\s]")   # HWH: בן-שושן is one word
 
 
 def _tokens(text: str):
@@ -112,6 +112,28 @@ def _persons(text: str) -> list[RawHit]:
                 if parts >= 2:
                     conf = 0.85 if prev in L.TITLES_EN else 0.75
                     hits.append(RawHit(s, end, Category.PERSON, conf, "rules", "english name"))
+
+    # "<title> Name Surname" even with an unknown first name or a surname the lists do not know:
+    # מר גדעון שקולניק, עו"ד רונית אלקיים, ד"ר מתניה אפרתי
+    titles = _alt(L.TITLES_HE)
+    for m in re.finditer(rf"(?:^|(?<=[\s(,]))ו?(?:{titles})\s+(?=(?P<n>{HW}(?:\s+{HWH}){{0,2}}))", text):
+        words = list(re.finditer(HWH, m.group("n")))
+        keep = []
+        for w in words:
+            word = w.group(0)
+            if word in L.STOP_HE or (keep and word.startswith("ה")) or _strip_prefix(word, set(L.TITLES_HE)):
+                break
+            if len(keep) == 2 and not _strong_surname_he(word):
+                break
+            keep.append(w)
+        if keep and keep[0].group(0).startswith("ה"):
+            continue
+        if len(keep) >= 2:
+            hits.append(RawHit(m.start("n"), m.start("n") + keep[-1].end(), Category.PERSON, 0.85, "rules",
+                               "title + name"))
+        elif keep and keep[0].group(0) in L.SURNAMES_HE:                 # "מר כהן"
+            hits.append(RawHit(m.start("n"), m.start("n") + keep[0].end(), Category.PERSON, 0.8, "rules",
+                               "title + surname"))
 
     # "<role>: Name Surname" and "Name Surname, ת"ז" even with an unknown first name
     role = _alt(L.ROLE_WORDS_HE)
