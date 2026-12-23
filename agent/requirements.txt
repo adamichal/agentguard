@@ -1,7 +1,7 @@
 # agent/ runtime + dev dependencies (install after the repo-level requirements.txt and `pip install -e contracts`)
 pywebview>=5        # approval window
 pywin32             # clipboard (desktop capture)
-uiautomation        # UI Automation (agent.desktop.probe dev tool; test_capture/test_dialog import it)
+uiautomation        # UI Automation: imported by agent.desktop.probe, which desktop capture loads at startup (runtime dependency)
 pynput>=1.7         # global keyboard/mouse hooks (desktop capture)
 pystray>=0.19       # tray icon
 Pillow>=10          # tray icon image
