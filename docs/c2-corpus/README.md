@@ -18,18 +18,18 @@ To test another branch, such as `agam`, bring only this folder into it without c
 - `REFUSED`: no clean copy. The lines below it show which values were still in the copy.
 - `still visible`: a value from `expected.json` that is still readable in the clean copy. Dates are not listed there, because the default policy keeps them.
 
-The results below are from a run with #29 at `63f15a4`. #29 was merged with one more commit, so Excel totals and ruling 22631-06-16 may now be better.
+The results below are for `main` after PRs #27, #28 and #29, from Agam's run on Windows.
 
 ## demo/: invented details
 
 The people, companies, ID numbers and phone numbers are made up. The two contracts are real government templates that we filled in.
 
-| File | Expected with #28 and #29 |
+| File | Expected on `main` |
 |---|---|
 | C2_subcontractor_bid.docx, .pdf | Clean. The hidden instruction to the AI is removed |
 | C2_claim.docx | Clean |
-| C2_expert_opinion.docx, .pdf | Clean, `תחנת הגפן` still visible |
-| C2_partial_bill.xlsx | Clean, but the totals break because a replaced price becomes text |
+| C2_expert_opinion.docx, .pdf | Clean, `תחנת הגפן` still visible until PR #31 is merged |
+| C2_partial_bill.xlsx | Clean. Totals over hidden prices show `סכום מוסתר` |
 | C2_contract3210_filled.pdf | Clean, partial coverage |
 | C2_pm_contract_filled.docx | Clean, partial coverage. Company number 513456785 stays because its check digit is not valid |
 
@@ -50,8 +50,8 @@ For testing only, not for the demo. Published by the government. The only names 
 
 They name real people. Download them outside the repository, do not commit them, do not send them to an AI, and pass the path to `check.py`.
 
-| Ruling | `main` | With #28 and #29 |
+| Ruling | Before #29 | `main` |
 |---|---|---|
 | [21879-07-19](https://www.gov.il/BlobFolder/dynamiccollectorresultitem/decision21879-07-19/he/21879-07-19.pdf) | Refused | Clean, partial coverage |
-| [22631-06-16](https://www.gov.il/BlobFolder/dynamiccollectorresultitem/decision22631-06-16/he/22631-06-16.pdf), takes about 2 to 4 minutes | Refused | Refused, because of `פרויקט דנן"` |
+| [22631-06-16](https://www.gov.il/BlobFolder/dynamiccollectorresultitem/decision22631-06-16/he/22631-06-16.pdf), takes about 2 to 4 minutes | Refused | Clean, partial coverage |
 | [35450-03-20](https://www.gov.il/BlobFolder/dynamiccollectorresultitem/decision35450-03-20/he/35450-03-20.pdf) | Clean, partial coverage | Clean, partial coverage |
