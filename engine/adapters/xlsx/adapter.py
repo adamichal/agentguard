@@ -335,7 +335,8 @@ def raw_residues(path: Path, removed: dict[str, str], min_len: int = 3):
                 texts.append((name, doc_ops._norm(html.unescape(z.read(name).decode("utf-8", "replace")))))
     for key, needle in needles.items():
         for name, text in texts:
-            if needle in text or html.escape(needle, quote=False) in text:
+            if (doc_ops.contains_value(text, needle, key)
+                    or doc_ops.contains_value(text, html.escape(needle, quote=False), key)):
                 found.append(Residue(op_id=key, found_in=Location(file_type=FileType.XLSX, part="metadata",
                                                                   sheet=name)))
                 break

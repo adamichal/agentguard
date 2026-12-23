@@ -129,8 +129,7 @@ class DocxAdapter:
         walker.drop_textbox_fallbacks(doc, w)
         walker.flush_xml_parts(w)
         removed = ops.removed_values(extract, plan, applied)
-        new_text = {o.op_id: o.replacement for o in applied}
-        raw.scrub(doc.part.package, [(value, new_text.get(key, "")) for key, value in removed.items()])
+        raw.scrub(doc.part.package, removed, {o.op_id: o.replacement for o in applied})
 
         out_path = Path(out_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -31,8 +31,13 @@ _NO_TEXT = {_WML + n + "+xml" for n in ("styles", "fontTable", "numbering", "web
     "application/vnd.openxmlformats-officedocument.obfuscatedFont",
     "application/vnd.ms-office.chartstyle+xml",
     "application/vnd.ms-office.chartcolorstyle+xml",
+    "application/vnd.ms-office.classificationlabels+xml",              # sensitivity label: ids only
 }
+# customXml that Word and SharePoint add by themselves: definitions, not values
+_BOILERPLATE = {"http://schemas.microsoft.com/office/2006/metadata/contentType",
+                "http://schemas.microsoft.com/sharepoint/v3/contenttype/forms"}
 _BIBLIOGRAPHY = "http://schemas.openxmlformats.org/officeDocument/2006/bibliography"
+_XSI = "http://www.w3.org/2001/XMLSchema-instance"
 _M_T = "{http://schemas.openxmlformats.org/officeDocument/2006/math}t"
 _DOC_PR = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}docPr"
 
@@ -45,11 +50,15 @@ def _part_holds_text(part) -> bool:
         root = part.element if hasattr(part, "element") else etree.fromstring(part.blob)
     except (etree.XMLSyntaxError, ValueError):
         return True                                                    # html, rtf, xlsx, macros...
+    namespace = etree.QName(root).namespace
+    if namespace in _BOILERPLATE:
+        return False
     if any(t.strip() for t in root.itertext()):
         return True
-    if etree.QName(root).namespace == _BIBLIOGRAPHY:                   # Word adds an empty one to most files
+    if namespace == _BIBLIOGRAPHY:                   # Word adds an empty one to most files
         return False
-    return any(v.strip() for el in root.iter(etree.Element) for v in el.attrib.values())
+    return any(v.strip() for el in root.iter(etree.Element) for k, v in el.attrib.items()
+               if etree.QName(k).namespace != _XSI)                    # xsi:nil="true"
 
 
 def _story_holds_text(root) -> bool:

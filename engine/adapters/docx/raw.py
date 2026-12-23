@@ -22,7 +22,7 @@ from lxml import etree
 
 from agentguard_contracts import FileType, Location, Residue
 
-from engine.adapters.doccommon.ops import _norm
+from engine.adapters.doccommon.ops import HIDDEN_KEY, _norm, contains_value
 
 from .ns import T, w
 from .unread import _NO_TEXT, _WML
@@ -67,12 +67,15 @@ class _Field:
         return bool(spans)
 
 
-def _pattern(value: str) -> re.Pattern[str] | None:
-    """Any whitespace between words, any letter case; a number does not match inside a longer one."""
+def _pattern(value: str, key: str) -> re.Pattern[str] | None:
+    """Any whitespace between words, any letter case; a number does not match inside a longer one,
+    and a stripped hidden value only as whole words (as in doccommon.ops.contains_value)."""
     value = _norm(value)
     if len(value) < MIN_LEN:
         return None
     body = r"\s+".join(re.escape(word) for word in value.split(" "))
+    if key.startswith(HIDDEN_KEY):
+        return re.compile(rf"(?<!\w){body}(?!\w)", re.IGNORECASE)
     return re.compile((r"(?<!\d)" if value[0].isdigit() else "") + body
                       + (r"(?!\d)" if value[-1].isdigit() else ""), re.IGNORECASE)
 
@@ -132,9 +135,11 @@ def _targets(package):
                 yield rel
 
 
-def scrub(package, replacements: list[tuple[str, str]]) -> None:
-    """Replace every (value, replacement) outside the visible text. Longest value first."""
-    rules = [(p, r) for v, r in sorted(replacements, key=lambda vr: -len(vr[0])) if (p := _pattern(v))]
+def scrub(package, removed: dict[str, str], new_text: dict[str, str]) -> None:
+    """Replace every removed value (key -> value) outside the visible text by new_text[key], or by
+    nothing. Longest value first."""
+    rules = [(p, new_text.get(k, "")) for k, v in sorted(removed.items(), key=lambda kv: -len(kv[1]))
+             if (p := _pattern(v, k))]
     for part, root, from_blob in _roots(package):
         changed = False
         for field in _fields(root, part.content_type):
@@ -156,8 +161,8 @@ def residues(path: Path, removed: dict[str, str]) -> list[Residue]:
     texts += [(_norm(unquote(rel.target_ref)), False) for rel in _targets(package)]
     found = []
     for key, value in removed.items():
-        pattern = _pattern(value)
+        pattern = _pattern(value, key)
         # the visible text is compared exactly, as in doccommon.ops.find_residues
-        if pattern and any(_norm(value) in t if visible else pattern.search(t) for t, visible in texts):
+        if pattern and any(contains_value(t, _norm(value), key) if visible else pattern.search(t) for t, visible in texts):
             found.append(Residue(op_id=key, found_in=Location(file_type=FileType.DOCX, part="metadata")))
     return found
