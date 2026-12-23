@@ -22,7 +22,7 @@ from lxml import etree
 
 from agentguard_contracts import FileType, Location, Residue
 
-from engine.adapters.doccommon.ops import HIDDEN_KEY, _norm, contains_value
+from engine.adapters.doccommon.ops import _norm, contains_value, value_regex
 
 from .ns import T, w
 from .unread import _NO_TEXT, _WML
@@ -68,16 +68,9 @@ class _Field:
 
 
 def _pattern(value: str, key: str) -> re.Pattern[str] | None:
-    """Any whitespace between words, any letter case; a number does not match inside a longer one,
-    and a stripped hidden value only as whole words (as in doccommon.ops.contains_value)."""
+    """The shared rules of doccommon.ops.value_regex, in any letter case. None: too short."""
     value = _norm(value)
-    if len(value) < MIN_LEN:
-        return None
-    body = r"\s+".join(re.escape(word) for word in value.split(" "))
-    if key.startswith(HIDDEN_KEY):
-        return re.compile(rf"(?<!\w){body}(?!\w)", re.IGNORECASE)
-    return re.compile((r"(?<!\d)" if value[0].isdigit() else "") + body
-                      + (r"(?!\d)" if value[-1].isdigit() else ""), re.IGNORECASE)
+    return re.compile(value_regex(value, key), re.IGNORECASE) if len(value) >= MIN_LEN else None
 
 
 def _text_field(els, visible=False) -> _Field:

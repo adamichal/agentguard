@@ -223,3 +223,9 @@ def test_import_star():
     ns = {}
     exec("from engine.plan.pseudonym_planner import *", ns)
     assert "PseudonymPlanner" in ns
+
+
+def test_typed_amount_equal_to_its_range_label_is_not_blocked():
+    """"100 אלף ₪" becomes "עד 100 אלף ₪", which contains it."""
+    res = protect_text("הסכום הוא 100 אלף ₪")["result"]
+    assert res.residue_check_passed and res.output_text == "הסכום הוא עד 100 אלף ₪"
