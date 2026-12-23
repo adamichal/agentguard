@@ -6,6 +6,7 @@ We ran 17 files of the kind C2 works with (contractor contracts, delay claims, e
 - Run on Linux, calling the engine directly. **The files have not been run through the installed Windows app yet.**
 - **15 of 17 files get a clean copy. The 2 that are refused are both court rulings.**
 - The most important open gap is names that the detector misses.
+- We ran all 17 files again with PRs #28 and #29 on top. The same 2 rulings are refused, for the same reason. See [PRs #28 and #29](#prs-28-and-29).
 
 "Partial coverage" means the file holds something the engine cannot read, such as a picture. The approval window opens and says so.
 
@@ -37,18 +38,29 @@ For these we checked whether a clean copy is produced, not every value in it. Lo
 
 The court rulings name real people. They were used for local testing only and must not be added to the repository, sent to an AI or shown in the demo.
 
+## PRs #28 and #29
+
+Both were tested together on `main`, with all 17 files. Engine, contract and integration tests: 334 passed, 3 skipped (Linux).
+
+- **#28 (PDF price tables): safe to merge before the demo.** The bid PDF is now correct: every price is replaced and the quantities stay. No other file changed its result.
+- **#29 (detector, common words): needs a fix before it is merged.**
+  - It removes many false hits, such as `מתן שירותי` and `פרויקט בלבד`, but no file changes its result.
+  - It misses names that `main` finds: `מתן אברמוביץ`, `חיים ברקוביץ`, `יעל גבריאלי`, and even `מנהל הפרויקט: אלון סנדרוביץ`. A first name that is also a common word now needs a title or a surname from the short list.
+  - It does not add the names or the company numbers listed below.
+  - Rulings: adding `כזה אחד מהר מתי דנן כאן ואז בסך` to `PROJECT_STOP_HE` clears one. The other is then refused only because of `פרויקט דנן"`: the closing quote is part of the word, so it does not match the stop-list. Strip it before the comparison.
+
 ## Open gaps
 
 **Agam, detector**
 - Missed names: `גדעון שקולניק` (also after `מר`), `מתניה אפרתי`, and `רונית אלקיים` after `עו"ד`.
 - Company numbers (`ח.פ. 512345679`) have no category, so they are never masked.
-- False hits: any word after `פרויקט` becomes a project name (`פרויקט בלבד`), and `מתן שירותי` becomes a person. The project rule is why the 2 rulings are refused.
+- False hits: any word after `פרויקט` becomes a project name (`פרויקט בלבד`), and `מתן שירותי` becomes a person. PR #29 fixes part of this. The project rule is why the 2 rulings are refused.
 
 **Agam, Excel adapter**
 - A replaced price becomes text, so formulas that use it stop working. `fixtures/salary_report.xlsx` has the same problem.
 
 **Michal, PDF adapter**
-- Price tables: ready in PR #28. Until it is merged, do not show a PDF with quantities and prices side by side.
+- Price tables: fixed in PR #28. Until it is merged, do not show a PDF with quantities and prices side by side.
 
 **May**
 - Rebuild the installer after the last merge before the demo.
