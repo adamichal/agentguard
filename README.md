@@ -1,77 +1,69 @@
 # AgentGuard
 
-<div dir="rtl">
+**Protects sensitive data when employees work with AI chats.**
 
-**הגנה על מידע רגיש בעבודה עם צ'אטים של AI.**
+Employees paste contracts, customer lists and salary reports into ChatGPT and Claude, and that data leaves the organization. AgentGuard holds the message or file before it is sent, finds the sensitive data, and replaces it with consistent pseudonyms. The chat gets a clean version it can still work with, and when the answer comes back, the real values can be restored.
 
-עובדים מדביקים ל-ChatGPT ול-Claude חוזים, רשימות לקוחות ודוחות שכר, והמידע יוצא מהארגון. AgentGuard עוצר את ההודעה או הקובץ לפני השליחה, מזהה את המידע הרגיש, ומחליף אותו בכינויים עקביים. הצ'אט מקבל גרסה נקייה שעדיין אפשר לעבוד איתה, וכשהתשובה חוזרת אפשר להחזיר בה את הערכים האמיתיים.
+Scanning, cleaning and restoring all happen on the employee's computer. It works on Hebrew and English.
 
-הסריקה, הניקוי והשחזור מתבצעים כולם במחשב של העובד.
+## Example
 
-## דוגמה
-
-| | טקסט |
+| | Text |
 |---|---|
-| **העובד כתב** | הלקוח ישראל ישראלי, תעודת זהות 123456782, טלפון 050-1234567, חייב 1,250,000 ₪ |
-| **נשלח לצ'אט** | הלקוח `PERSON_001`, תעודת זהות `ID_001`, טלפון `PHONE_001`, חייב בין 1 ל-5 מיליון ₪ |
-| **אחרי שחזור** | הלקוח ישראל ישראלי, תעודת זהות 123456782, טלפון 050-1234567, חייב בין 1 ל-5 מיליון ₪ |
+| **The employee wrote** | Our client Mr. David Cohen, ID number 123456782, phone 050-1234567, email david@example.com, signed the contract. |
+| **The chat receives** | Our client Mr. `PERSON_001`, ID number `ID_001`, phone `PHONE_001`, email `EMAIL_001`, signed the contract. |
+| **After restoring** | Our client Mr. David Cohen, ID number 123456782, phone 050-1234567, email david@example.com, signed the contract. |
 
-הסכום לא משוחזר בכוונה: סכומים מוחלפים בטווח, וזו פעולה חד-כיוונית.
+Amounts are replaced with a range (for example "1 to 5 million ₪", shown in Hebrew). This is one-way by design, so they are not restored.
 
-## איך זה עובד
-
-</div>
+## How it works
 
 ```mermaid
 flowchart TD
-    A["הודעה או קובץ"] --> B["הסוכן המקומי עוצר את השליחה"]
-    B --> C["חילוץ טקסט, כולל תוכן מוסתר"]
-    C --> D["זיהוי מידע רגיש והוראות זדוניות"]
-    D --> E["תוכנית החלפה לפי מדיניות הארגון"]
-    E --> F["חלון אישור לעובד"]
-    F --> G["עותק נקי ובדיקת שאריות"]
-    G --> H["צ'אט AI"]
-    H --> I["חלונית שחזור"]
-    E <--> V[("כספת מוצפנת")]
+    A["Message or file"] --> B["Local agent holds the send"]
+    B --> C["Extract text, including hidden content"]
+    C --> D["Detect sensitive data and malicious instructions"]
+    D --> E["Plan replacements by the organization's policy"]
+    E --> F["Employee approval window"]
+    F --> G["Clean copy and residue check"]
+    G --> H["AI chat"]
+    H --> I["Restore panel"]
+    E <--> V[("Encrypted vault")]
     V --> I
 ```
 
-<div dir="rtl">
+1. **Extract.** Text is read from the message or from a Word, PDF or Excel file, including white text, comments, hidden sheets and metadata.
+2. **Detect.** Regular expressions with check digits, Hebrew and English rules, and an organization dictionary. A DictaBERT model can be added. Malicious instructions to the chat (prompt injection) hidden in a file are detected too.
+3. **Plan.** The policy decides what happens to each type of data: pseudonym, range, redaction, removal or warning only.
+4. **Approve.** The employee sees what was found and what will replace it, and can edit, approve or cancel. If nothing was found and the file was fully scanned, no window opens.
+5. **Check for residue.** The clean copy is scanned again. If a removed value still appears in it, it is not released as clean.
+6. **Restore.** The employee pastes the chat's answer into the restore panel, and the pseudonyms turn back into the original values.
 
-1. **חילוץ.** הטקסט נשלף מההודעה או מקובץ Word, PDF או Excel, כולל טקסט לבן, הערות, גיליונות מוסתרים ומטא-דאטה.
-2. **זיהוי.** ביטויים רגולריים עם ספרות ביקורת, כללים בעברית ובאנגלית ומילון ארגוני. אפשר להוסיף מודל DictaBERT. מזוהות גם הוראות זדוניות לצ'אט (prompt injection) שהוחבאו בקובץ.
-3. **תכנון.** המדיניות קובעת מה קורה לכל סוג מידע: כינוי, הכללה לטווח, השחרה, הסרה או אזהרה בלבד.
-4. **אישור.** העובד רואה מה נמצא ומה יוחלף, ויכול לערוך, לאשר או לבטל. אם לא נמצא דבר והקובץ נסרק במלואו, אין חלון.
-5. **בדיקת שאריות.** העותק הנקי נסרק שוב. אם ערך שהוסר עדיין מופיע בו, הוא לא משוחרר כעותק נקי.
-6. **שחזור.** מדביקים את תשובת הצ'אט בחלונית, והכינויים מוחלפים בחזרה בערכים המקוריים.
+## Principles
 
-## עקרונות
+- **Nothing is released silently.** If a scan fails, nothing is sent without an explicit decision by the employee.
+- **The vault is encrypted.** Values are encrypted with AES-256-GCM, and the key is protected by Windows DPAPI. A copy of the files will not open on another computer.
+- **Pseudonyms are per conversation.** In a conversation with an id, the same person keeps the same pseudonym throughout, and a new conversation starts over. Mappings unused for 7 days are deleted.
+- **Events carry no content.** The event log records the risk type, the app and the employee's response, never the content or the file name.
 
-- **אין שחרור בשקט.** אם הסריקה נכשלת, דבר לא נשלח בלי החלטה מפורשת של העובד.
-- **הכספת מוצפנת.** הערכים מוצפנים ב-AES-256-GCM, והמפתח מוגן ב-DPAPI של Windows. עותק של הקבצים במחשב אחר לא ייפתח.
-- **כינויים לפי שיחה.** בשיחה שיש לה מזהה, אותו אדם מקבל אותו כינוי לאורך כולה, ושיחה חדשה מתחילה מחדש. מיפוי שלא היה בשימוש 7 ימים נמחק.
-- **אירועים בלי תוכן.** יומן האירועים כולל סוג סיכון, אפליקציה ותגובת העובד, ואף פעם לא את התוכן או את שם הקובץ.
+## Status
 
-## מה מוכן
-
-| רכיב | תיקייה | אחריות | מצב |
+| Component | Folder | Owner | State |
 |---|---|---|---|
-| מתאמי Word ו-PDF | [`engine/adapters`](engine/adapters/doccommon/README.md) | מיכל | ב-main |
-| כספת מוצפנת וחלונית שחזור | [`engine/vault`](engine/adapters/doccommon/README.md) | מיכל | ב-main |
-| גלאי | [`engine/detect`](engine/detect/README.md) | אגם | ב-main |
-| מתכנן ההחלפות | [`engine/plan`](engine/plan/README.md) | אגם | ב-main |
-| מתאם Excel | [`engine/adapters/xlsx`](engine/adapters/xlsx/README.md) | אגם | ב-main |
-| סוכן מקומי, חלון אישור ולכידה באפליקציות Claude ו-ChatGPT ל-Windows | `agent` | מאי | ב-main |
-| חוזי הנתונים המשותפים | [`contracts`](contracts/README.md) | כל הצוות | ב-main, גרסה 1.2 |
-| תוסף דפדפן ל-ChatGPT, Claude ו-Gemini | `extension` | שי | בבדיקה, [PR 15](https://github.com/adamichal/agentguard/pull/15) |
-| דיווח אירועים לשרת | `server/reporter` | שי | בבדיקה, [PR 16](https://github.com/adamichal/agentguard/pull/16) |
-| שרת וקונסולת ניהול | `server` | שי | בבדיקה, [PR 17](https://github.com/adamichal/agentguard/pull/17) |
+| Word and PDF adapters | [`engine/adapters`](engine/adapters/doccommon/README.md) | Michal | In main |
+| Encrypted vault and restore panel | [`engine/vault`](engine/adapters/doccommon/README.md) | Michal | In main |
+| Detector | [`engine/detect`](engine/detect/README.md) | Agam | In main |
+| Replacement planner | [`engine/plan`](engine/plan/README.md) | Agam | In main |
+| Excel adapter | [`engine/adapters/xlsx`](engine/adapters/xlsx/README.md) | Agam | In main |
+| Local agent, approval window, and capture in the Claude and ChatGPT Windows apps | `agent` | May | In main |
+| Shared data contracts | [`contracts`](contracts/README.md) | Whole team | In main, version 1.2 |
+| Browser extension for ChatGPT, Claude and Gemini | `extension` | Shay | In review, [PR 15](https://github.com/adamichal/agentguard/pull/15) |
+| Event reporting to the server | `server/reporter` | Shay | In review, [PR 16](https://github.com/adamichal/agentguard/pull/16) |
+| Server and management console | `server` | Shay | In review, [PR 17](https://github.com/adamichal/agentguard/pull/17) |
 
-## הרצה
+## Running it
 
-צריך Python 3.11 ומעלה. מתיקיית הריפו, ב-PowerShell:
-
-</div>
+Requires Python 3.11 or later. From the repository folder, in PowerShell:
 
 ```powershell
 python -m venv .venv
@@ -80,64 +72,48 @@ python -m pip install -r requirements.txt
 python -m pip install -e contracts
 ```
 
-<div dir="rtl">
-
-**המנוע לבדו**, על הודעה ועל קובץ לדוגמה. כל הנתונים בקובצי הדוגמה בדויים:
-
-</div>
+**The engine alone**, on a message and on a sample file. All data in the sample files is fake:
 
 ```powershell
-python -m engine.plan.pseudonym_planner protect-text "הלקוח ישראל ישראלי, תעודת זהות 123456782, טלפון 050-1234567, חייב 1,250,000 ₪"
+python -m engine.plan.pseudonym_planner protect-text "Our client Mr. David Cohen, ID number 123456782, phone 050-1234567, email david@example.com, signed the contract."
 python -m engine.plan.pseudonym_planner protect fixtures/customers.xlsx ../customers_clean.xlsx
 ```
 
-<div dir="rtl">
-
-**הסוכן המלא**, עם חלון האישור, סמל במגש המערכת ולכידה באפליקציות (Windows בלבד):
-
-</div>
+**The full agent**, with the approval window, tray icon and desktop app capture (Windows only):
 
 ```powershell
 python -m pip install -r agent/requirements.txt
 python -m agent
 ```
 
-<div dir="rtl">
-
-**בדיקות** של המנוע, החוזים והאינטגרציה:
-
-</div>
+**Tests** for the engine, the contracts and the integration:
 
 ```powershell
 python -m pytest engine tests
 ```
 
-<div dir="rtl">
+The agent's tests run on Windows, after installing its requirements and `uiautomation`: `python -m pytest agent`.
 
-בדיקות הסוכן רצות ב-Windows, אחרי התקנת הדרישות שלו ו-`uiautomation`: `python -m pytest agent`.
+## Detection results
 
-## ביצועי הזיהוי
-
-| תצורה | Precision | Recall | F1 |
+| Configuration | Precision | Recall | F1 |
 |---|---|---|---|
-| כללים בלבד (ברירת המחדל) | 1.00 | 0.89 | 0.94 |
-| כללים עם DictaBERT | 0.94 | 0.99 | 0.97 |
+| Rules only (default) | 1.00 | 0.89 | 0.94 |
+| Rules with DictaBERT | 0.94 | 0.99 | 0.97 |
 
-המדידה נעשתה על 24 מסמכים סינתטיים שהוכנו יחד עם הכללים, ולכן התוצאה של הכללים לבדם אופטימית. הפירוט נמצא ב[דוח ההערכה](engine/detect/eval_report.md).
+Measured on 24 synthetic documents written alongside the rules, so the rules-only result is optimistic. See the [evaluation report](engine/detect/eval_report.md) for details.
 
-## מגבלות ידועות
+## Known limits
 
-- באפליקציות שולחן העבודה מוגנת שליחה עם Enter. שליחה בלחיצת עכבר וגרירת קבצים לא נעצרות.
-- תמונות וסריקות לא נקראות, כי אין OCR.
-- לאפליקציות שולחן העבודה אין מזהה שיחה, ולכן כינוי יכול להשתנות בין הודעות.
-- DictaBERT כבוי כברירת מחדל, ולכן שמות נדירים וחברות בלי "בע"מ" עלולים להתפספס.
+- In the desktop apps, sending with Enter is protected. Sending with a mouse click and dragging files in are not held.
+- Images and scanned pages are not read, because there is no OCR.
+- The desktop apps give no conversation id, so a pseudonym can change between messages.
+- DictaBERT is off by default, so rare names and companies without a suffix such as "Ltd" can be missed.
 
-הרשימה המלאה של מגבלות הסוכן: [`agent/KNOWN_GAPS.md`](agent/KNOWN_GAPS.md).
+Full list of the agent's limits: [`agent/KNOWN_GAPS.md`](agent/KNOWN_GAPS.md).
 
-## הצוות
+## Team
 
-אגם, מיכל, שי ומאי. פרויקט גמר, דצמבר 2026.
+Agam, Michal, Shay and May. Final project, December 2026.
 
-ספריית PyMuPDF, שמשמשת למתאם ה-PDF, מופצת ברישיון AGPL.
-
-</div>
+The PDF adapter uses PyMuPDF, which is licensed under the AGPL.
