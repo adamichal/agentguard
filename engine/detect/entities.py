@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
-from agentguard_contracts import Category, DictionaryTerm
+from agentguard_contracts import Action, Category, DictionaryTerm
 
 from engine.detect import lexicon as L
 from engine.detect.patterns import RawHit
@@ -62,6 +62,9 @@ def _surname_like_he(tok: str) -> bool:
         return True
     return (_is_he(tok) and len(tok) >= 2 and tok not in L.STOP_HE
             and not tok.startswith("ה") and not tok.endswith(("ים", "ות"))
+            # "וזמן", "ובעיר", "מלהתקשר": a word with prefixes glued on, not a surname (ווקנין, ויצמן are)
+            and not (len(tok) >= 5 and tok[0] == "ו" and tok[1] in "בהלמכש")   # ובעיר, ולנספח (not והב)
+            and not (len(tok) >= 5 and tok.startswith(("מלה", "לה")))          # מלהתקשר, להלן (not להב, להט)
             and _strip_prefix(tok, _CITY_FIRST_WORDS) is None)
 
 
@@ -81,7 +84,9 @@ _SURNAME_PARTICLES = {"בן", "בר", "אבו", "אבן", "בית"}           # 
 def _known_surname_he(tok: str) -> bool:
     """For a first name that is also a common word ("מתן", "אלון"): a surname from the list, or one with a
     surname-only ending. "שירותי" and "פרטיים" are neither, "גולדשטיין" and "אברמוביץ" are."""
-    if tok in L.SURNAMES_HE or (len(tok) >= 4 and tok.endswith(_SURNAME_ENDINGS) and tok not in L.STOP_HE):
+    glued = len(tok) >= 2 and tok[0] == "ו" and tok[1] not in "וי"   # "וזמן" is "and time", ווקנין is a surname
+    if tok in L.SURNAMES_HE or (len(tok) >= 4 and tok.endswith(_SURNAME_ENDINGS) and tok not in L.STOP_HE
+                                and not glued):
         return True
     # a surname made of a name + י: גבריאלי, אברהמי, דודי ("שירותי" is not: "שירות" is no name)
     return len(tok) >= 4 and tok.endswith("י") and (tok[:-1] in L.FIRST_NAMES_HE or tok[:-1] in L.SURNAMES_HE)
@@ -182,6 +187,8 @@ def _orgs(text: str) -> list[RawHit]:
     hits: list[RawHit] = []
     # Hebrew: up to 3 words before בע"מ, cut at a break word or a "חברת"-like head
     for m in re.finditer(rf"(?P<n>(?:{HWH}\s+){{1,3}})(?P<suf>{_ORG_SUF_HE})(?![{H}])", text):
+        if '"' not in m.group("suf") and '״' not in m.group("suf") and re.match(r"['׳]?\s*\d", text[m.end():]):
+            continue                                       # "בעמ' 5", "בעמ 74": a page, not בע"מ
         words = list(re.finditer(HWH, m.group("n")))
         keep = []
         for w in reversed(words):
@@ -210,17 +217,31 @@ def _orgs(text: str) -> list[RawHit]:
             hits.append(RawHit(s, m.end(), Category.ORG, 0.8, "rules", "ושות'"))
     # "חברת X [Y]" without a suffix: weaker
     heads = _alt(["חברת", "קבוצת", "עמותת", "בנק", "עיריית", "מועצת", "קופת חולים"])
-    for m in re.finditer(rf"{PFX}(?P<h>{heads})\s+(?P<n>{HWH}(?:\s+{HWH})?|{EW}(?:\s+{EW})?)", text):
+    for m in re.finditer(rf"{PFX}(?P<h>{heads})\s+(?P<n>{HWH}(?:\s+{HWH}){{0,2}}|{EW}(?:\s+{EW})?)", text):
         words = m.group("n").split()
-        while words and (words[-1] in L.STOP_HE or words[-1] in L.ORG_BREAK_HE):
-            words.pop()
-        if not words or words[0] in L.STOP_HE:
+        generic = bool(words) and words[0] in L.ORG_GENERIC_HE
+        if generic:
+            # "חברת ביטוח הראל" -> הראל; "חברת חשמל" -> nothing. The word after a kind of company is a name
+            # only if it does not look like an adjective or a verb ("חברת ביטוח מוכרת", "חברת חשמל תחבר")
+            words = [w for w in words[1:2]
+                     if re.fullmatch(r"[א-ת]{2,}", w) and w[0] != "ו" and not w.endswith(("ת", "ים", "ות"))
+                     and not (len(w) == 4 and w[0] in "תינ") and w not in L.STOP_HE
+                     and w not in L.PROJECT_STOP_HE and w not in L.PROJECT_HEAD_STOP_HE]
+        else:
+            words = words[:2]
+        while words and (words[-1] in L.STOP_HE or words[-1] in L.ORG_BREAK_HE or words[-1] in L.PROJECT_HEAD_STOP_HE):
+            words.pop()                                    # "חברת בזק לגבי" -> בזק
+        if not words or words[0] in L.STOP_HE or words[0] in L.ORG_GENERIC_HE:
             continue
-        if m.group("h") in ("חברת", "קבוצת", "עמותת") and words[0].startswith("ה"):
+        if len(words) == 1 and _is_he(words[0]) and len(words[0]) < 4:
+            continue        # "חברת בזק": too short to mark everywhere it appears, so the copy would be refused
+        if (generic or m.group("h") in ("חברת", "קבוצת", "עמותת")) and words[0].startswith("ה") \
+                and not (generic and len(words[0]) >= 4 and words[0] not in L.STOP_HE and len(words) == 1):
             continue                                       # "חברת הביטוח" = a generic noun
         name = " ".join(words)
-        s = m.start("h") if m.group("h") not in ("חברת", "קבוצת", "עמותת") else m.start("n")
-        hits.append(RawHit(s, m.start("n") + len(name), Category.ORG, 0.65, "rules", "head + name"))
+        n0 = m.start("n") + m.group("n").find(name)
+        s = m.start("h") if m.group("h") not in ("חברת", "קבוצת", "עמותת") and not generic else n0
+        hits.append(RawHit(s, n0 + len(name), Category.ORG, 0.65, "rules", "head + name"))
     return hits
 
 
@@ -239,6 +260,8 @@ def _locations(text: str) -> list[RawHit]:
     # address with no street word: "NAME NUMBER, CITY" / "NAME NUMBER CITY"
     for m in re.finditer(rf"(?:^|(?<=[\s,]))(?P<a>{HW}(?:\s+{HW})?\s+\d{{1,4}}\s*,?\s*(?:{_CITY_HE})){WB_AFTER}", text):
         words = m.group("a").split()
+        if words[-1] in L.CITY_WORDS_HE:
+            continue                                       # "תקרתי 360 מעלות"
         s = m.start("a")
         if _strip_prefix(words[0], set(L.STREET_WORDS_HE)):     # "מרחוב הרצל 10 ..." -> "הרצל 10 ..."
             if len(words) < 4:
@@ -247,7 +270,13 @@ def _locations(text: str) -> list[RawHit]:
         elif words[0] in L.STOP_HE:
             continue
         hits.append(RawHit(s, m.end("a"), Category.LOCATION, 0.8, "rules", "name number city"))
+    # a named station, junction or interchange: תחנת הגפן, מחלף הקריות (not תחנת הדלק, צומת הדרכים)
+    for m in re.finditer(rf"{PFX}(?P<a>(?:{_alt(L.PLACE_HEADS_HE)})\s+ה{HW}){WB_AFTER}", text):
+        if m.group("a").split()[1] not in L.PLACE_GENERIC_HE:
+            hits.append(RawHit(m.start("a"), m.end("a"), Category.LOCATION, 0.7, "rules", "named station"))
     for m in re.finditer(rf"{PFX}(?P<c>{_CITY_HE}){WB_AFTER}", text):
+        if m.group("c") in L.CITY_WORDS_HE and re.search(r"\d\s*$", text[:m.start()]):
+            continue                                       # "360 מעלות" are degrees, not the town
         if m.group("c") in L.STREET_WORDS_HE and re.match(rf"\s+{HW}\s+\d", text[m.end():]):
             continue                                       # "שדרות רוטשילד 45" is a street, not the city
         hits.append(RawHit(m.start("c"), m.end("c"), Category.LOCATION, 0.75, "rules", "city"))
@@ -275,6 +304,15 @@ def _projects(text: str) -> list[RawHit]:
             parts.pop()
         if not parts or bare(parts[0]) in stop or parts[0].startswith("ה") and len(parts) == 1:
             continue
+        if not quoted and _is_he(parts[0]):
+            # an unquoted Hebrew name is "X ה-Y" (שער הנגב, מגדלי הים): one word after "פרויקט" is almost
+            # always an ordinary word in contracts (כאמור, במשך, עבודה, בינוי). Single names: quotes or dictionary
+            second_ok = parts[1].startswith("ה") and len(parts[1]) >= 3 or parts[1] in L.CITIES_HE \
+                if len(parts) == 2 else False                  # שער הנגב, מגדלי הים, נמל חיפה
+            if not second_ok \
+                    or parts[0][0] == "ו" or parts[0] in L.PROJECT_HEAD_STOP_HE \
+                    or (len(parts[0]) >= 6 and parts[0].startswith(("של", "שב", "שה"))):   # שביצועם, שהיקפו
+                continue
         name = " ".join(parts).strip('"“”')
         s = text.find(name, m.start("n"))
         hits.append(RawHit(s, s + len(name), Category.PROJECT, 0.75, "rules", "project + name"))
@@ -323,11 +361,13 @@ def _dates(text: str) -> list[RawHit]:
 
 
 # ------------------------------------------------------------------ dictionary
-def dictionary_hits(text: str, terms: list[DictionaryTerm]) -> list[RawHit]:
+def dictionary_hits(text: str, terms: list[DictionaryTerm], *, ignored: bool = False) -> list[RawHit]:
+    """Hits of the org dictionary. Terms whose own action is "ignore" give no hit; with ignored=True
+    only those terms are matched (the planner and the detector leave their text alone)."""
     hits = []
     for t in terms:
         term = t.term.strip()
-        if not term:
+        if not term or (t.action == Action.IGNORE) != ignored:
             continue
         flags = re.I if term.isascii() else 0
         for m in re.finditer(rf"{PFX}(?P<t>{re.escape(term)}){WB_AFTER}", text, flags):

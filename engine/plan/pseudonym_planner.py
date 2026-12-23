@@ -11,7 +11,8 @@ and one command for the whole engine on a file (adapters + detector + planner + 
     python -m engine.plan.pseudonym_planner protect-text "ת\"ז 123456782, דנה לוי, 12,500 ₪"
 
 Rules (agreed with May and Michal, see README.md):
-  * action per finding = policy.categories[category].action
+  * action per finding = policy.categories[category].action; a dictionary finding takes the action of
+    its own term (DictionaryTerm.action), whatever its category's action is
       pseudonymize -> vault.pseudonym(value, category, scope_id)    reversible
       generalize   -> AMOUNT: the policy's amount bucket ("עד 100 אלף ₪"); DATE: month + year;
                       anything else: "[<category>]"                    not reversible
@@ -88,6 +89,16 @@ def parse_amount(text: str) -> tuple[float | None, str]:
     return value, currency
 
 
+def _dictionary_term(f: Finding, policy: Policy):
+    """The dictionary term a dictionary finding came from (English terms match in any case)."""
+    text = f.text.strip()
+    for t in policy.dictionary:
+        term = t.term.strip()
+        if term == text or (term.isascii() and term.casefold() == text.casefold()):
+            return t
+    return None
+
+
 def amount_bucket(text: str, policy: Policy) -> str:
     value, currency = parse_amount(text)
     if value is None or not policy.amount_buckets:
@@ -157,10 +168,14 @@ class PseudonymPlanner:
     # ------------------------------------------------------------------ helpers
     @staticmethod
     def _action(f: Finding, policy: Policy) -> Action | None:
-        rule = policy.categories.get(f.category)
-        if rule is None or not rule.enabled:
-            return None
-        action = Action(rule.action)
+        term = _dictionary_term(f, policy) if f.detector == "dictionary" else None
+        if term is not None:
+            action = Action(term.action)       # the action set on the term in the console wins
+        else:
+            rule = policy.categories.get(f.category)
+            if rule is None or not rule.enabled:
+                return None
+            action = Action(rule.action)
         if action in (Action.WARN, Action.IGNORE):
             return None
         if action == Action.PSEUDONYMIZE and f.category not in TOKEN_CATEGORIES:
