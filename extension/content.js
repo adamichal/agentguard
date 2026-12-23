@@ -593,6 +593,9 @@ function main() {
     intercept(e, box);
   }, true);
 
+  // TODO: a form submit with no recognized text box (SITE.box / AG_GENERIC_BOX) still goes out unscanned.
+  // Not blocked on purpose: blocking every such form would break unrelated forms (search, login).
+  // Decide how to tell a chat form from other forms, then block and show the red badge like the send click.
   // safety net: any form submit that carries a text box
   document.addEventListener("submit", (e) => {
     const box = e.target.querySelector?.(SITE.box) || e.target.querySelector?.(AG_GENERIC_BOX);
