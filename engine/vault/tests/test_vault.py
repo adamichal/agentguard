@@ -56,3 +56,12 @@ def test_restore_api_returns_plain_dict_for_pywebview(vault):
     tok = vault.pseudonym("ישראל ישראלי", Category.PERSON, "dev")
     out = RestoreApi(vault, "dev").restore(f"שלום ל{tok}, ו-PERSON_999")
     assert out == {"text": "שלום לישראל ישראלי, ו-PERSON_999", "replaced": 1, "unknown_tokens": ["PERSON_999"]}
+
+
+def test_restore_accepts_escaped_and_lower_case_tokens(vault):
+    vault.pseudonym("ישראל ישראלי", Category.PERSON, "s")
+    vault.pseudonym("123456782", Category.NATIONAL_ID, "s")
+    r = vault.restore(r"PERSON\_001, person_001, Person_001, _PERSON_001_", "s")
+    assert r.text == "ישראל ישראלי, ישראל ישראלי, ישראל ישראלי, _ישראל ישראלי_" and r.replaced == 4
+    r = vault.restore(r"user_id_001 person_999 PERSON\_998", "s")      # code; ordinary text; ours but unknown
+    assert r.text == r"user_id_001 person_999 PERSON\_998" and r.unknown_tokens == ["PERSON_998"]

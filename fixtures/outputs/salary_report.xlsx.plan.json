@@ -1,0 +1,402 @@
+{
+  "file": "salary_report.xlsx",
+  "coverage": "full",
+  "findings": [
+    {
+      "finding_id": "f1:5:f0",
+      "segment_id": "f1:5",
+      "start": 0,
+      "end": 9,
+      "text": "חשבון בנק",
+      "category": "HIDDEN_CONTENT",
+      "confidence": 0.95,
+      "severity": "medium",
+      "detector": "hidden",
+      "explanation_he": "שורה או עמודה מוסתרת"
+    },
+    {
+      "finding_id": "f1:6:f1",
+      "segment_id": "f1:6",
+      "start": 0,
+      "end": 12,
+      "text": "ישראל ישראלי",
+      "category": "PERSON",
+      "confidence": 0.85,
+      "severity": "high",
+      "detector": "rules",
+      "explanation_he": "שם של אדם"
+    },
+    {
+      "finding_id": "f1:7:f2",
+      "segment_id": "f1:7",
+      "start": 0,
+      "end": 26,
+      "text": "לבדוק עם דנה לוי את התוספת",
+      "category": "HIDDEN_CONTENT",
+      "confidence": 0.7,
+      "severity": "low",
+      "detector": "hidden",
+      "explanation_he": "הערה במסמך"
+    },
+    {
+      "finding_id": "f1:7:f3",
+      "segment_id": "f1:7",
+      "start": 9,
+      "end": 16,
+      "text": "דנה לוי",
+      "category": "PERSON",
+      "confidence": 0.75,
+      "severity": "high",
+      "detector": "rules",
+      "explanation_he": "שם של אדם"
+    },
+    {
+      "finding_id": "f1:8:f4",
+      "segment_id": "f1:8",
+      "start": 0,
+      "end": 9,
+      "text": "123456782",
+      "category": "NATIONAL_ID",
+      "confidence": 0.97,
+      "severity": "high",
+      "detector": "checksum",
+      "explanation_he": "מספר תעודת זהות"
+    },
+    {
+      "finding_id": "f1:10:f5",
+      "segment_id": "f1:10",
+      "start": 0,
+      "end": 8,
+      "text": "18,500 ₪",
+      "category": "AMOUNT",
+      "confidence": 0.9,
+      "severity": "medium",
+      "detector": "regex",
+      "explanation_he": "סכום כסף"
+    },
+    {
+      "finding_id": "f1:11:f6",
+      "segment_id": "f1:11",
+      "start": 0,
+      "end": 28,
+      "text": "בנק 12 סניף 345 חשבון 123456",
+      "category": "HIDDEN_CONTENT",
+      "confidence": 0.95,
+      "severity": "medium",
+      "detector": "hidden",
+      "explanation_he": "שורה או עמודה מוסתרת"
+    },
+    {
+      "finding_id": "f1:11:f7",
+      "segment_id": "f1:11",
+      "start": 22,
+      "end": 28,
+      "text": "123456",
+      "category": "BANK_ACCOUNT",
+      "confidence": 0.8,
+      "severity": "high",
+      "detector": "regex",
+      "explanation_he": "מספר חשבון בנק"
+    },
+    {
+      "finding_id": "f1:12:f8",
+      "segment_id": "f1:12",
+      "start": 0,
+      "end": 14,
+      "text": "רונית אברמוביץ",
+      "category": "PERSON",
+      "confidence": 0.85,
+      "severity": "high",
+      "detector": "rules",
+      "explanation_he": "שם של אדם"
+    },
+    {
+      "finding_id": "f1:13:f9",
+      "segment_id": "f1:13",
+      "start": 0,
+      "end": 9,
+      "text": "039337423",
+      "category": "NATIONAL_ID",
+      "confidence": 0.97,
+      "severity": "high",
+      "detector": "checksum",
+      "explanation_he": "מספר תעודת זהות"
+    },
+    {
+      "finding_id": "f1:15:f10",
+      "segment_id": "f1:15",
+      "start": 0,
+      "end": 8,
+      "text": "21,300 ₪",
+      "category": "AMOUNT",
+      "confidence": 0.9,
+      "severity": "medium",
+      "detector": "regex",
+      "explanation_he": "סכום כסף"
+    },
+    {
+      "finding_id": "f1:16:f11",
+      "segment_id": "f1:16",
+      "start": 0,
+      "end": 29,
+      "text": "בנק 10 סניף 800 חשבון 7654321",
+      "category": "HIDDEN_CONTENT",
+      "confidence": 0.95,
+      "severity": "medium",
+      "detector": "hidden",
+      "explanation_he": "שורה או עמודה מוסתרת"
+    },
+    {
+      "finding_id": "f1:16:f12",
+      "segment_id": "f1:16",
+      "start": 22,
+      "end": 29,
+      "text": "7654321",
+      "category": "BANK_ACCOUNT",
+      "confidence": 0.8,
+      "severity": "high",
+      "detector": "regex",
+      "explanation_he": "מספר חשבון בנק"
+    },
+    {
+      "finding_id": "f1:17:f13",
+      "segment_id": "f1:17",
+      "start": 0,
+      "end": 7,
+      "text": "משה פרץ",
+      "category": "PERSON",
+      "confidence": 0.85,
+      "severity": "high",
+      "detector": "rules",
+      "explanation_he": "שם של אדם"
+    },
+    {
+      "finding_id": "f1:18:f14",
+      "segment_id": "f1:18",
+      "start": 0,
+      "end": 9,
+      "text": "300000007",
+      "category": "NATIONAL_ID",
+      "confidence": 0.97,
+      "severity": "high",
+      "detector": "checksum",
+      "explanation_he": "מספר תעודת זהות"
+    },
+    {
+      "finding_id": "f1:20:f15",
+      "segment_id": "f1:20",
+      "start": 0,
+      "end": 8,
+      "text": "15,750 ₪",
+      "category": "AMOUNT",
+      "confidence": 0.9,
+      "severity": "medium",
+      "detector": "regex",
+      "explanation_he": "סכום כסף"
+    },
+    {
+      "finding_id": "f1:21:f16",
+      "segment_id": "f1:21",
+      "start": 0,
+      "end": 29,
+      "text": "בנק 20 סניף 101 חשבון 5550001",
+      "category": "HIDDEN_CONTENT",
+      "confidence": 0.95,
+      "severity": "medium",
+      "detector": "hidden",
+      "explanation_he": "שורה או עמודה מוסתרת"
+    },
+    {
+      "finding_id": "f1:21:f17",
+      "segment_id": "f1:21",
+      "start": 22,
+      "end": 29,
+      "text": "5550001",
+      "category": "BANK_ACCOUNT",
+      "confidence": 0.8,
+      "severity": "high",
+      "detector": "regex",
+      "explanation_he": "מספר חשבון בנק"
+    },
+    {
+      "finding_id": "f1:29:f18",
+      "segment_id": "f1:29",
+      "start": 0,
+      "end": 9,
+      "text": "Dana Levi",
+      "category": "HIDDEN_CONTENT",
+      "confidence": 0.7,
+      "severity": "low",
+      "detector": "hidden",
+      "explanation_he": "מאפייני קובץ (מטא-דאטה)"
+    },
+    {
+      "finding_id": "f1:29:f19",
+      "segment_id": "f1:29",
+      "start": 0,
+      "end": 9,
+      "text": "Dana Levi",
+      "category": "PERSON",
+      "confidence": 0.75,
+      "severity": "high",
+      "detector": "rules",
+      "explanation_he": "שם של אדם"
+    },
+    {
+      "finding_id": "f1:30:f20",
+      "segment_id": "f1:30",
+      "start": 0,
+      "end": 13,
+      "text": "דוח שכר דצמבר",
+      "category": "HIDDEN_CONTENT",
+      "confidence": 0.7,
+      "severity": "low",
+      "detector": "hidden",
+      "explanation_he": "מאפייני קובץ (מטא-דאטה)"
+    }
+  ],
+  "plan": {
+    "file_id": "f1",
+    "ops": [
+      {
+        "op_id": "op-1",
+        "finding_ids": [
+          "f1:6:f1"
+        ],
+        "segment_id": "f1:6",
+        "start": 0,
+        "end": 12,
+        "action": "pseudonymize",
+        "replacement": "PERSON_001",
+        "reversible": true,
+        "enabled": true
+      },
+      {
+        "op_id": "op-2",
+        "finding_ids": [
+          "f1:8:f4"
+        ],
+        "segment_id": "f1:8",
+        "start": 0,
+        "end": 9,
+        "action": "pseudonymize",
+        "replacement": "ID_001",
+        "reversible": true,
+        "enabled": true
+      },
+      {
+        "op_id": "op-3",
+        "finding_ids": [
+          "f1:10:f5"
+        ],
+        "segment_id": "f1:10",
+        "start": 0,
+        "end": 8,
+        "action": "generalize",
+        "replacement": "עד 100 אלף ₪",
+        "reversible": false,
+        "enabled": true
+      },
+      {
+        "op_id": "op-4",
+        "finding_ids": [
+          "f1:12:f8"
+        ],
+        "segment_id": "f1:12",
+        "start": 0,
+        "end": 14,
+        "action": "pseudonymize",
+        "replacement": "PERSON_002",
+        "reversible": true,
+        "enabled": true
+      },
+      {
+        "op_id": "op-5",
+        "finding_ids": [
+          "f1:13:f9"
+        ],
+        "segment_id": "f1:13",
+        "start": 0,
+        "end": 9,
+        "action": "pseudonymize",
+        "replacement": "ID_002",
+        "reversible": true,
+        "enabled": true
+      },
+      {
+        "op_id": "op-6",
+        "finding_ids": [
+          "f1:15:f10"
+        ],
+        "segment_id": "f1:15",
+        "start": 0,
+        "end": 8,
+        "action": "generalize",
+        "replacement": "עד 100 אלף ₪",
+        "reversible": false,
+        "enabled": true
+      },
+      {
+        "op_id": "op-7",
+        "finding_ids": [
+          "f1:17:f13"
+        ],
+        "segment_id": "f1:17",
+        "start": 0,
+        "end": 7,
+        "action": "pseudonymize",
+        "replacement": "PERSON_003",
+        "reversible": true,
+        "enabled": true
+      },
+      {
+        "op_id": "op-8",
+        "finding_ids": [
+          "f1:18:f14"
+        ],
+        "segment_id": "f1:18",
+        "start": 0,
+        "end": 9,
+        "action": "pseudonymize",
+        "replacement": "ID_003",
+        "reversible": true,
+        "enabled": true
+      },
+      {
+        "op_id": "op-9",
+        "finding_ids": [
+          "f1:20:f15"
+        ],
+        "segment_id": "f1:20",
+        "start": 0,
+        "end": 8,
+        "action": "generalize",
+        "replacement": "עד 100 אלף ₪",
+        "reversible": false,
+        "enabled": true
+      }
+    ],
+    "strip_hidden": true
+  },
+  "result": {
+    "file_id": "f1",
+    "output_path": "salary_report.clean.xlsx",
+    "output_text": null,
+    "applied_op_ids": [
+      "op-1",
+      "op-2",
+      "op-3",
+      "op-4",
+      "op-5",
+      "op-6",
+      "op-7",
+      "op-8",
+      "op-9"
+    ],
+    "failed_op_ids": [],
+    "hidden_removed": 7,
+    "residue_check_passed": true,
+    "residues": [],
+    "error": null
+  }
+}
