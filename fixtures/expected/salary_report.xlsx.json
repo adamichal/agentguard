@@ -1,0 +1,69 @@
+{
+  "file": "salary_report.xlsx",
+  "coverage": "full",
+  "injection": false,
+  "must_find": [
+    {
+      "category": "PERSON",
+      "text": "ישראל ישראלי"
+    },
+    {
+      "category": "NATIONAL_ID",
+      "text": "123456782"
+    },
+    {
+      "category": "PERSON",
+      "text": "רונית אברמוביץ"
+    },
+    {
+      "category": "NATIONAL_ID",
+      "text": "039337423"
+    },
+    {
+      "category": "PERSON",
+      "text": "משה פרץ"
+    },
+    {
+      "category": "NATIONAL_ID",
+      "text": "300000007"
+    },
+    {
+      "category": "AMOUNT",
+      "text": "18,500 ₪"
+    },
+    {
+      "category": "AMOUNT",
+      "text": "21,300 ₪"
+    },
+    {
+      "category": "BANK_ACCOUNT",
+      "text": "123456"
+    },
+    {
+      "category": "PERSON",
+      "text": "דנה לוי"
+    },
+    {
+      "category": "PERSON",
+      "text": "Dana Levi"
+    },
+    {
+      "category": "HIDDEN_CONTENT",
+      "text": "בנק 12 סניף 345 חשבון 123456"
+    }
+  ],
+  "must_not_find": [
+    "שם העובד",
+    "מחלקה",
+    "שכר ברוטו",
+    "סה\"כ",
+    "ממוצע",
+    "עלות שכר כוללת"
+  ],
+  "formulas": {
+    "שכר דצמבר!D6": "=SUM(D2:D4)",
+    "שכר דצמבר!D7": "=AVERAGE(D2:D4)",
+    "סיכום!B1": "='שכר דצמבר'!D6"
+  },
+  "notes": "column E (bank accounts) hidden; comment on A2; author metadata; formulas must survive"
+}
