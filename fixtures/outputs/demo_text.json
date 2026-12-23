@@ -1,0 +1,140 @@
+{
+  "scenario": "demo 1: typed message with an ID, a customer name and an amount",
+  "input": "שלום, מצרפת פרטים לבדיקה: הלקוח ישראל ישראלי, ת\"ז 123456782, מחברת אלפא נדל\"ן בע\"מ, חייב לנו 1,250,000 ₪. הטלפון שלו 050-1234567. מה לדעתך הסיכוי שנזכה בתביעה?",
+  "findings": [
+    {
+      "finding_id": "text:0:f0",
+      "segment_id": "text:0",
+      "start": 32,
+      "end": 44,
+      "text": "ישראל ישראלי",
+      "category": "PERSON",
+      "confidence": 0.85,
+      "severity": "high",
+      "detector": "rules",
+      "explanation_he": "שם של אדם"
+    },
+    {
+      "finding_id": "text:0:f1",
+      "segment_id": "text:0",
+      "start": 50,
+      "end": 59,
+      "text": "123456782",
+      "category": "NATIONAL_ID",
+      "confidence": 0.97,
+      "severity": "high",
+      "detector": "checksum",
+      "explanation_he": "מספר תעודת זהות"
+    },
+    {
+      "finding_id": "text:0:f2",
+      "segment_id": "text:0",
+      "start": 67,
+      "end": 82,
+      "text": "אלפא נדל\"ן בע\"מ",
+      "category": "ORG",
+      "confidence": 0.9,
+      "severity": "medium",
+      "detector": "rules",
+      "explanation_he": "שם של חברה או ארגון"
+    },
+    {
+      "finding_id": "text:0:f3",
+      "segment_id": "text:0",
+      "start": 93,
+      "end": 104,
+      "text": "1,250,000 ₪",
+      "category": "AMOUNT",
+      "confidence": 0.9,
+      "severity": "medium",
+      "detector": "regex",
+      "explanation_he": "סכום כסף"
+    },
+    {
+      "finding_id": "text:0:f4",
+      "segment_id": "text:0",
+      "start": 117,
+      "end": 128,
+      "text": "050-1234567",
+      "category": "PHONE",
+      "confidence": 0.9,
+      "severity": "medium",
+      "detector": "regex",
+      "explanation_he": "מספר טלפון"
+    }
+  ],
+  "plan": {
+    "file_id": "text",
+    "ops": [
+      {
+        "op_id": "op-1",
+        "finding_ids": [
+          "text:0:f0"
+        ],
+        "segment_id": "text:0",
+        "start": 32,
+        "end": 44,
+        "action": "pseudonymize",
+        "replacement": "PERSON_001",
+        "reversible": true,
+        "enabled": true
+      },
+      {
+        "op_id": "op-2",
+        "finding_ids": [
+          "text:0:f1"
+        ],
+        "segment_id": "text:0",
+        "start": 50,
+        "end": 59,
+        "action": "pseudonymize",
+        "replacement": "ID_001",
+        "reversible": true,
+        "enabled": true
+      },
+      {
+        "op_id": "op-3",
+        "finding_ids": [
+          "text:0:f2"
+        ],
+        "segment_id": "text:0",
+        "start": 67,
+        "end": 82,
+        "action": "pseudonymize",
+        "replacement": "ORG_001",
+        "reversible": true,
+        "enabled": true
+      },
+      {
+        "op_id": "op-4",
+        "finding_ids": [
+          "text:0:f3"
+        ],
+        "segment_id": "text:0",
+        "start": 93,
+        "end": 104,
+        "action": "generalize",
+        "replacement": "בין 1 ל-5 מיליון ₪",
+        "reversible": false,
+        "enabled": true
+      },
+      {
+        "op_id": "op-5",
+        "finding_ids": [
+          "text:0:f4"
+        ],
+        "segment_id": "text:0",
+        "start": 117,
+        "end": 128,
+        "action": "pseudonymize",
+        "replacement": "PHONE_001",
+        "reversible": true,
+        "enabled": true
+      }
+    ],
+    "strip_hidden": true
+  },
+  "output_text": "שלום, מצרפת פרטים לבדיקה: הלקוח PERSON_001, ת\"ז ID_001, מחברת ORG_001, חייב לנו בין 1 ל-5 מיליון ₪. הטלפון שלו PHONE_001. מה לדעתך הסיכוי שנזכה בתביעה?",
+  "residue_check_passed": true,
+  "restored": "שלום, מצרפת פרטים לבדיקה: הלקוח ישראל ישראלי, ת\"ז 123456782, מחברת אלפא נדל\"ן בע\"מ, חייב לנו בין 1 ל-5 מיליון ₪. הטלפון שלו 050-1234567. מה לדעתך הסיכוי שנזכה בתביעה?"
+}
