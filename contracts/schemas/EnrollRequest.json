@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "description": "The request body of POST /api/v1/enroll.",
+  "properties": {
+    "enroll_code": {
+      "minLength": 1,
+      "title": "Enroll Code",
+      "type": "string"
+    },
+    "employee_id": {
+      "minLength": 1,
+      "title": "Employee Id",
+      "type": "string"
+    },
+    "hostname": {
+      "title": "Hostname",
+      "type": "string"
+    }
+  },
+  "required": [
+    "enroll_code",
+    "employee_id",
+    "hostname"
+  ],
+  "title": "EnrollRequest",
+  "type": "object"
+}

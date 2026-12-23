@@ -13,11 +13,13 @@ On top of that it can misbehave on purpose, so the reporter's retry logic can be
     server.drop_response(1)                      # the next request is stored, then the connection dies before the answer
     server.misreport(1)                          # answer 200 with `accepted` one too high (counts that do not add up)
     server.misreport(None)                       # answer 200 without any counts
+    server.latency = 0.09                        # every request takes this long to be answered (seconds)
 """
 from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from agentguard_contracts import EventBatchResponse, MetadataEvent
@@ -36,6 +38,7 @@ class MockServer:
         self._reject_all: int | None = None
         self._drop_response = 0
         self._misreport: int | None = 0                  # added to `accepted`; None = leave the counts out
+        self.latency = 0.0                               # seconds every request waits before it is handled
         self._lock = threading.Lock()
         self._httpd: ThreadingHTTPServer | None = None
 
@@ -88,6 +91,8 @@ class MockServer:
 
             def do_POST(self):
                 raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                if outer.latency:
+                    time.sleep(outer.latency)
                 status, body, retry_after, n = outer._handle(self.path, self.headers.get("Authorization"), raw)
                 outer.requests.append((n, status))
                 if status == -1:                          # stored, but the client never gets the answer

@@ -11,7 +11,8 @@ reporter.flush(5)        # try to send what is queued right now, at most 5 secon
 ## Principles
 
 1. **Never lose an event.** `report()` writes to a durable queue (SQLite) before it returns. A crash, a power cut or a
-   server outage cannot lose it.
+   server outage cannot lose it (the queue file commits with `synchronous=FULL`; with WAL's default `NORMAL` a power cut could
+   lose the latest commits).
 2. **Never hold the employee up.** Sending happens on a background thread. `report()` and `flush()` are bounded in time.
 3. **An event is sensitive even without content** (who, when, which risk). Each one is encrypted before it touches the
    disk: DPAPI, user scope, on Windows.
@@ -22,16 +23,22 @@ reporter.flush(5)        # try to send what is queued right now, at most 5 secon
 
 | Server says | The reporter |
 |---|---|
-| 2xx | removes the batch from the queue (a duplicate counts as delivered). It also checks the answer: `accepted + duplicates` must equal the number of events sent (contract 8). If it does not, or a 200 has no counts, it logs a warning (counts only) and adds to `status()["count_mismatch_total"]`; the batch is still treated as delivered |
-| network error, 5xx, anything unexpected | keeps the events, waits 5s, 10s, 20s ... up to 15 min (small random jitter), never gives up |
+| 2xx with valid counts (`accepted` and `duplicates`, whole numbers >= 0) | removes the batch from the queue (a duplicate counts as delivered). It also checks that `accepted + duplicates` equals the number of events sent (contract 8). If it does not, it logs a warning (counts only) and adds to `status()["count_mismatch_total"]`; the batch is still treated as delivered |
+| 2xx **without** valid counts (a Wi-Fi login page, a proxy) | **not a delivery**: keeps the events, adds to `status()["bad_answer_total"]` and waits like after any failure. Sending again is safe |
+| 3xx (redirect) | never followed, so the device token cannot be sent to another host. It is an ordinary failure: the events stay queued |
+| network error, 5xx, a malformed HTTP answer, anything unexpected | keeps the events, waits 5s, 10s, 20s ... up to 15 min (small random jitter), never gives up |
 | 429 / 503 with `Retry-After` | waits what the server asked, but at most 1 hour |
 | 401 / 403 (token revoked) | **keeps everything**, stops, looks again every hour, calls `on_auth_failed` once. `resume()` retries now (e.g. after re-enrolling) |
-| 400 / 413 / 422 | sends the batch's events one by one. If the server accepts the others, the event it still refuses is set aside in a `.rejected.jsonl` file next to the queue, e.g. `events.rejected.jsonl` (id, reason, time, never content), and the rest continue. If it refuses **all** of them (or a lone event right after it refused one), the cause looks systematic, for example another contract version: **nothing is set aside**, the events stay queued, it waits like after any failure and `status()["server_refusing"]` is true |
+| 400 / 413 / 422 | sends the batch's events one by one. If the server accepts the others, the event it still refuses is set aside in a `.rejected.jsonl` file next to the queue, e.g. `events.rejected.jsonl` (id, reason, time, never content), and the rest continue. If it refuses **all** of them (or a lone event right after it refused one), the cause looks systematic, for example another contract version: **nothing is set aside** (but first it tries the newest queued event: if the server takes that one, the refused ones really are wrong and are set aside), the events stay queued, it waits like after any failure and `status()["server_refusing"]` is true |
 
 Other rules: events leave in batches of up to 100 (contract 8), about a second after the first one is reported so
 events that come together travel together; a timer drains the backlog every minute and at start-up. The queue holds
 at most 20,000 events or 90 days; beyond that the oldest are dropped and counted (`status()["dropped_total"]`).
 An event that does not validate as `MetadataEvent` (an extra field, for example) is refused by `report()` and never queued.
+
+An event that cannot be decrypted right now (for example a temporary DPAPI failure) is **kept** in the queue, skipped, and
+tried again in the next round (`status()["undecryptable_queued"]`). It never blocks the events behind it. `flush(timeout)`
+checks its deadline before every request, so it returns in about `timeout` seconds even when the server is slow.
 
 Damaged queue file: if `events.db` is not a valid SQLite file (a bad shutdown, a bad copy), it is renamed to
 `events.corrupt-<time>.db`, a new queue starts, an error is logged and `status()["queue_recovered"]` is true. A file that is
@@ -109,7 +116,7 @@ python -m pytest server/reporter      # from the repo root
 - The request and answer of `POST /api/v1/events` are modelled in `contracts/agentguard_contracts/server_api.py`
   (`EventBatch`, `EventBatchResponse`, with schemas and examples). It is a change to `contracts/`, so it needs the
   consumers' approval in a PR. The answer is modelled as two counts; the design doc only says `{accepted, duplicates}`,
-  so confirm that. The reporter itself treats any 2xx as "the whole batch was taken".
+  so confirm that. The reporter treats a 2xx as delivered only when the answer has valid `accepted` and `duplicates` counts.
 - **Who an event belongs to** (decided, written in `server_api.py`): `employee_id` is typed at install and is not
   authenticated, the server only checks that it exists. After re-enrolling, `device_id` changes and queued events keep the
   old one; the server accepts them (it checks the token and the organization, not that `device_id` matches).

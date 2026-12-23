@@ -42,7 +42,7 @@ class EventQueue:
         try:
             with self._lock:
                 db.execute("PRAGMA journal_mode=WAL")
-                db.execute("PRAGMA synchronous=NORMAL")
+                db.execute("PRAGMA synchronous=FULL")      # in WAL mode NORMAL can lose the latest commits in a power cut
                 if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                     raise sqlite3.DatabaseError("the queue file failed its integrity check")
                 db.execute(_SCHEMA)
@@ -75,11 +75,37 @@ class EventQueue:
             self._db.commit()
             return cur.rowcount == 1
 
-    def peek(self, limit: int) -> list[Row]:
-        """The oldest events, in the order they were reported. Does not remove them."""
+    def peek(self, limit: int, skip: set[int] | frozenset[int] = frozenset(), after: int = 0) -> list[Row]:
+        """The oldest events, in the order they were reported. Does not remove them.
+
+        skip:  seq numbers to pass over (events the reporter cannot use right now, for example it could not decrypt them).
+        after: only events newer than this seq.
+        """
         with self._lock:
-            return list(self._db.execute(
-                "SELECT seq, event_id, blob FROM events ORDER BY seq LIMIT ?", (limit,)))
+            rows: list[Row] = []
+            cur = self._db.execute("SELECT seq, event_id, blob FROM events WHERE seq > ? ORDER BY seq", (after,))
+            try:
+                for row in cur:
+                    if row[0] in skip:
+                        continue
+                    rows.append(row)
+                    if len(rows) >= limit:
+                        break
+            finally:
+                cur.close()
+            return rows
+
+    def peek_newest(self, after: int = 0, skip: set[int] | frozenset[int] = frozenset()) -> Row | None:
+        """The most recently reported event that is newer than `after`, or None. Does not remove it."""
+        with self._lock:
+            cur = self._db.execute("SELECT seq, event_id, blob FROM events WHERE seq > ? ORDER BY seq DESC", (after,))
+            try:
+                for row in cur:
+                    if row[0] not in skip:
+                        return row
+            finally:
+                cur.close()
+            return None
 
     def delete(self, seqs: list[int]) -> None:
         if not seqs:

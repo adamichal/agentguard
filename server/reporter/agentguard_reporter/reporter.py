@@ -74,6 +74,9 @@ class QueuedReporter:
         self._trust = False                # the server has accepted events since the last time it refused one
         self._sent_total = self._rejected_total = self._dropped_total = 0
         self._mismatch_total = 0           # answers whose counts did not add up to the events sent
+        self._bad_answer_total = 0         # 2xx answers without valid counts (a proxy, a login page): not a delivery
+        self._parked: set[int] = set()     # queued events we could not decrypt this round: skipped, never deleted
+        self._parked_logged: set[int] = set()
         self._drain_lock = threading.Lock()
         self._wake, self._stop = threading.Event(), threading.Event()
         self._thread: threading.Thread | None = None
@@ -140,6 +143,8 @@ class QueuedReporter:
             "rejected_total": self._rejected_total,
             "dropped_total": self._dropped_total,
             "count_mismatch_total": self._mismatch_total,
+            "bad_answer_total": self._bad_answer_total,
+            "undecryptable_queued": len(self._parked),
             "auth_failed": self._auth_failed,
             "server_refusing": self._refusing,
             "queue_recovered": self._queue.recovered_from is not None,
@@ -173,10 +178,11 @@ class QueuedReporter:
         """Send batches until the queue is empty or something stops us. Returns how long to wait before the next try."""
         if not force and self._mono() < self._retry_at:
             return self._retry_at - self._mono()
+        self._parked.clear()                                # a new round: events we could not decrypt get another chance
         while True:
             if deadline is not None and self._mono() >= deadline:
                 return self._tick
-            rows = self._queue.peek(self._batch_size)
+            rows = self._queue.peek(self._batch_size, self._parked)
             if not rows:
                 return self._tick
             epoch = self._epoch
@@ -189,30 +195,41 @@ class QueuedReporter:
 
     def _process(self, rows: list[Row], deadline: float | None) -> float | None:
         """Send one batch. None = done, go on; a number = stop and wait that many seconds."""
-        kind, value = self._attempt(rows, deadline)
-        if kind == "ok":
+        kind, value, sent = self._attempt(rows, deadline)
+        if kind in ("ok", "none"):
             return None
         if kind == "wait":
             return value
-        return self._refused(rows, value, deadline)
+        return self._refused(sent, value, deadline)
 
     def _attempt(self, rows: list[Row], deadline: float | None):
-        """One request. ("ok", None) | ("wait", seconds) | ("bad", SendResult) when the server refused the content."""
+        """One request. Returns (kind, value, rows that were in the request):
+        ("ok", None) | ("wait", seconds) | ("bad", SendResult) when the server refused the content |
+        ("none", None) when none of the rows could be decrypted, so no request was made."""
         events, rows = self._decode(rows)
         if not rows:
-            return "ok", None
+            return "none", None, []
         timeout = None if deadline is None else max(0.1, deadline - self._mono())
         res = self._transport.send(events, timeout)
         seqs = [r[0] for r in rows]
 
         if 200 <= res.status < 300:
+            if not self._has_valid_counts(res):
+                # Not the server's answer (a Wi-Fi login page, a proxy...): nothing proves the events arrived.
+                # Keep them and wait; sending again is safe because the server ignores a repeated event_id.
+                self._bad_answer_total += 1
+                self._queue.bump_attempts(seqs)
+                delay = self._backoff()
+                log.warning("answer %d has no valid accepted/duplicates counts: keeping %d event(s) queued, next try in %.0fs",
+                            res.status, self._queue.count(), delay)
+                return "wait", delay, rows
             self._check_counts(res, len(events))
             self._queue.delete(seqs)
             self._sent_total += len(rows)
             self._failures, self._retry_at = 0, 0.0
             self._auth_failed = self._refusing = False
             self._trust = True
-            return "ok", None
+            return "ok", None, rows
 
         if res.status in _AUTH:
             if not self._auth_failed:
@@ -224,51 +241,54 @@ class QueuedReporter:
                         self._on_auth_failed()
                     except Exception:                       # noqa: BLE001
                         log.exception("on_auth_failed raised")
-            return "wait", self._auth_retry
+            return "wait", self._auth_retry, rows
 
         if res.status in _BAD_REQUEST:
-            return "bad", res
+            return "bad", res, rows
 
         self._queue.bump_attempts(seqs)
-        return "wait", self._retry_delay(res)
+        return "wait", self._retry_delay(res), rows
+
+    @staticmethod
+    def _has_valid_counts(res: SendResult) -> bool:
+        """Contract 8: a delivery is confirmed by an answer with `accepted` and `duplicates` as whole numbers (>= 0)."""
+        return all(type(res.body.get(k)) is int and res.body[k] >= 0 for k in ("accepted", "duplicates"))
 
     def _check_counts(self, res: SendResult, sent: int) -> None:
         """Contract 8: accepted + duplicates == the number of events in the request. The answer cannot check itself (it
         does not know how many events were sent), so the check is here. A mismatch is logged and counted, nothing more:
-        any 2xx still means the batch is delivered, and keeping it queued would only resend events the server may hold."""
-        accepted, duplicates = res.body.get("accepted"), res.body.get("duplicates")
-        if type(accepted) is int and type(duplicates) is int:
-            if accepted + duplicates == sent:
-                return
-            what = f"{accepted} accepted + {duplicates} duplicates for {sent} events sent"
-        elif res.status == 200:
-            what = f"no counts for {sent} events sent"
-        else:
-            return                                          # 201/202/204 may legitimately carry no body
+        valid counts still mean the batch is delivered, and keeping it queued would only resend events the server holds."""
+        accepted, duplicates = res.body["accepted"], res.body["duplicates"]
+        if accepted + duplicates == sent:
+            return
         self._mismatch_total += 1
-        log.warning("the server's answer does not add up (%s)", what)
+        log.warning("the server's answer does not add up (%d accepted + %d duplicates for %d events sent)",
+                    accepted, duplicates, sent)
 
     def _refused(self, rows: list[Row], res: SendResult, deadline: float | None) -> float | None:
         """The server refused the content (400/413/422). Set aside an event only when it is that event that is wrong.
 
         If every event of a batch is refused, or a lone event is refused right after the server refused one, the cause
-        is probably systematic (for example the server expects another contract version): nothing is set aside, the
-        events stay queued and we wait like after any failure. Set-aside events keep only their id, so they would be lost.
+        may be systematic (for example the server expects another contract version). Then a newer event is tried first
+        (see _all_refused); only if the server refuses that too, nothing is set aside, the events stay queued and we wait
+        like after any failure. Set-aside events keep only their id, so they would be lost.
         """
         if len(rows) == 1:
             if self._trust:
                 self._trust = False                         # one refusal is probably this event; the next one will not be
                 self._reject(rows[0], f"server answered {res.status}")
                 return None
-            return self._systematic(res)
+            return self._all_refused([(rows[0], res)], deadline)
         bad, accepted = [], 0
         for row in rows:                                    # the server does not say which one: send them one by one
-            kind, value = self._attempt([row], deadline)
+            if deadline is not None and self._mono() >= deadline:
+                return 0.0                                  # out of time (flush): stop here, what is left stays queued
+            kind, value, _ = self._attempt([row], deadline)
             if kind == "ok":
                 accepted += 1
             elif kind == "wait":
                 return value
-            else:
+            elif kind == "bad":
                 bad.append((row, value))
         if not bad:
             return None
@@ -276,6 +296,23 @@ class QueuedReporter:
             for row, bad_res in bad:
                 self._reject(row, f"server answered {bad_res.status}")
             return None
+        return self._all_refused(bad, deadline)
+
+    def _all_refused(self, bad: list[tuple[Row, SendResult]], deadline: float | None) -> float | None:
+        """Everything tried so far was refused. Before calling that systematic, try the newest queued event: queued
+        events are always sent oldest first, so a batch of bad old events would otherwise block the good ones behind it
+        for ever. If the server takes the newer event, the refused ones really are wrong; if not, it is systematic."""
+        newest = self._queue.peek_newest(after=max(row[0] for row, _ in bad), skip=self._parked)
+        if newest is not None:
+            if deadline is not None and self._mono() >= deadline:
+                return 0.0
+            kind, value, _ = self._attempt([newest], deadline)
+            if kind == "ok":
+                for row, bad_res in bad:
+                    self._reject(row, f"server answered {bad_res.status}")
+                return None
+            if kind == "wait":
+                return value
         self._trust = False
         return self._systematic(bad[0][1])
 
@@ -307,9 +344,18 @@ class QueuedReporter:
             try:
                 events.append(json.loads(self._protector.unprotect(row[2])))
                 good.append(row)
-            except Exception:                               # noqa: BLE001 - e.g. written by another Windows user
-                self._reject(row, "could not be decrypted")
+            except Exception:                               # noqa: BLE001 - e.g. a temporary DPAPI failure
+                self._park(row)
         return events, good
+
+    def _park(self, row: Row) -> None:
+        """An event we cannot decrypt right now stays in the queue, untouched: a temporary failure must not empty it.
+        It is skipped for the rest of this round and tried again at the start of the next one."""
+        seq, event_id, _ = row
+        self._parked.add(seq)
+        if seq not in self._parked_logged:                  # say it once, not on every round
+            self._parked_logged.add(seq)
+            log.warning("event %s could not be decrypted: kept in the queue, will try again later", event_id)
 
     def _reject(self, row: Row, reason: str) -> None:
         """Take an event out of the queue without losing track of it: id, reason and time only, never content."""

@@ -12,6 +12,6 @@ for n in names:
 for n in ["Hello", "ScanText", "ScanFilesBegin", "FileChunk", "Cancel", "RestoreText",
           "HelloAck", "Progress", "Verdict", "Restored", "Error"]:
     (out / f"nm_{n}.json").write_text(json.dumps(getattr(nm, n).model_json_schema(), ensure_ascii=False, indent=2), encoding="utf-8")
-for n in ["EventBatch", "EventBatchResponse"]:
+for n in ["EventBatch", "EventBatchResponse", "EnrollRequest", "EnrollResponse", "PolicyResponse"]:
     (out / f"{n}.json").write_text(json.dumps(getattr(server_api, n).model_json_schema(), ensure_ascii=False, indent=2), encoding="utf-8")
 print("wrote", len(list(out.glob("*.json"))), "schemas")

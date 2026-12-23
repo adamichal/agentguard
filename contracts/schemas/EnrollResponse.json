@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "The 200 answer of POST /api/v1/enroll.",
+  "properties": {
+    "device_id": {
+      "minLength": 1,
+      "title": "Device Id",
+      "type": "string"
+    },
+    "device_token": {
+      "minLength": 1,
+      "title": "Device Token",
+      "type": "string"
+    }
+  },
+  "required": [
+    "device_id",
+    "device_token"
+  ],
+  "title": "EnrollResponse",
+  "type": "object"
+}

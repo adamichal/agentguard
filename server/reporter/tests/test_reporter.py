@@ -470,9 +470,12 @@ def test_counts_that_do_not_add_up_are_logged_and_the_batch_is_still_delivered(m
     assert len(server.requests) == 1                       # not sent again
 
 
-def test_a_200_without_counts_is_flagged(make_reporter, server):
-    server.misreport(None)
+def test_a_200_without_counts_is_not_a_delivery(make_reporter, server):
+    server.misreport(None)                                 # 200 without accepted/duplicates, like a proxy's page would be
     reporter = make_reporter()
     MockAgent(reporter).scan_done()
+    assert _wait(lambda: reporter.status()["bad_answer_total"] >= 2)    # it keeps trying
+    assert reporter.status()["queued"] == 1 and reporter.status()["sent_total"] == 0
+    server.misreport(0)                                    # the real server is back: the same event is sent again
     assert _wait(lambda: reporter.status()["queued"] == 0)
-    assert reporter.status()["count_mismatch_total"] == 1
+    assert reporter.status()["sent_total"] == 1 and len(server.received) == 1

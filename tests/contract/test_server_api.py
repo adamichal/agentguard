@@ -41,3 +41,10 @@ def test_response_is_two_counts():
         EventBatchResponse(accepted=-1, duplicates=0)
     with pytest.raises(ValidationError):
         EventBatchResponse(accepted=1, duplicates=0, note="x")
+
+
+def test_enroll_and_policy_models_are_exported_with_schemas():
+    import agentguard_contracts as c
+    for name in ("EnrollRequest", "EnrollResponse", "PolicyResponse"):
+        assert hasattr(c, name)
+        assert (EXAMPLES.parent / "schemas" / f"{name}.json").is_file()
