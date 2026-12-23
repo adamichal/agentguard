@@ -49,7 +49,7 @@ Both were tested together on `main`, with all 17 files. #29 was tested at `63f15
   - Ruling 21879-07-19 gets a clean copy. Ruling 22631-06-16 was still refused, only because of the closing quote in `פרויקט דנן"`.
   - Without a title it missed names such as `מתן אברמוביץ` and `יעל גבריאלי`.
   - Long contracts still get many false project names.
-- **After our run**, Agam changed #29 again (`022dcb0`) before the merge. That commit covers the names without a title, the closing quote and the Excel totals, with tests. **We have not run the 17 files on it**, so ruling 22631-06-16 still has to be confirmed. May ran 6 of the files on `main` after the merge: all got a clean copy.
+- **After our run**, Agam changed #29 again (`022dcb0`) before the merge. That commit covers the names without a title, the closing quote and the Excel totals, with tests. **We have not run the 17 files on it**, so ruling 22631-06-16 still has to be confirmed. May ran 4 of the files and 2 demo files from `fixtures/` on `main` after the merge: all got a clean copy.
 
 ## Open gaps
 
