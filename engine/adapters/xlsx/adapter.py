@@ -321,22 +321,46 @@ def _sync_table_columns(ws, table) -> None:
         col.name = name
 
 
-def raw_residues(path: Path, removed: dict[str, str], min_len: int = 3):
+# Hebrew prefix letters (ו ה ב כ ל מ ש) may be glued to a value: "לדנה לוי" still holds "דנה לוי".
+_PREFIX_OK = r"(?<![^\W\u05d5\u05d4\u05d1\u05db\u05dc\u05de\u05e9])"
+
+
+def _raw_pattern(value: str, key: str):
+    """How a removed value is searched for in the raw XML. Any letter case and any whitespace between
+    words, but only as whole words: "Tal" is not found in horizontal="center", "major" is found in
+    "Major". A number does not match inside a longer one (1500 is not in 15000); a Hebrew prefix letter
+    in front is allowed. A stripped hidden value counts only as whole words (as in doccommon.ops).
+    None for values too short to search for."""
+    value = doc_ops._norm(value)
+    if len(value) < RAW_MIN_LEN:
+        return None
+    body = r"\s+".join(re.escape(word) for word in value.split(" "))
+    if key.startswith(doc_ops.HIDDEN_KEY):
+        return re.compile(rf"(?<!\w){body}(?!\w)", re.IGNORECASE)
+    start = r"(?<!\d)" if value[0].isdigit() else (_PREFIX_OK if value[0].isalpha() else "")
+    end = r"(?!\d)" if value[-1].isdigit() else (r"(?!\w)" if value[-1].isalpha() else "")
+    return re.compile(start + body + end, re.IGNORECASE)
+
+
+RAW_MIN_LEN = 3
+
+
+def raw_residues(path: Path, removed: dict[str, str]):
     """Format-independent residue check: every XML part of the saved file, decoded
     (&#1497; -> י), searched for every removed value. Catches places the walk does not read."""
     import html  # noqa: PLC0415
     from agentguard_contracts import Residue  # noqa: PLC0415
-    needles = {k: doc_ops._norm(v) for k, v in removed.items() if len(doc_ops._norm(v)) >= min_len}
-    found: list[Residue] = []
     with zipfile.ZipFile(path) as z:
-        texts = []
-        for name in z.namelist():
-            if name.endswith((".xml", ".rels", ".vml")):
-                texts.append((name, doc_ops._norm(html.unescape(z.read(name).decode("utf-8", "replace")))))
-    for key, needle in needles.items():
+        texts = [(name, doc_ops._norm(html.unescape(z.read(name).decode("utf-8", "replace"))))
+                 for name in z.namelist() if name.endswith((".xml", ".rels", ".vml"))]
+    found: list[Residue] = []
+    for key, value in removed.items():
+        pattern = _raw_pattern(value, key)
+        if pattern is None:
+            continue
+        escaped = _raw_pattern(html.escape(doc_ops._norm(value), quote=False), key)
         for name, text in texts:
-            if (doc_ops.contains_value(text, needle, key)
-                    or doc_ops.contains_value(text, html.escape(needle, quote=False), key)):
+            if pattern.search(text) or (escaped and escaped.search(text)):
                 found.append(Residue(op_id=key, found_in=Location(file_type=FileType.XLSX, part="metadata",
                                                                   sheet=name)))
                 break
