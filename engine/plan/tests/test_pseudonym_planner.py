@@ -225,6 +225,12 @@ def test_import_star():
     assert "PseudonymPlanner" in ns
 
 
+def test_typed_amount_equal_to_its_range_label_is_not_blocked():
+    """"100 אלף ₪" becomes "עד 100 אלף ₪", which contains it."""
+    res = protect_text("הסכום הוא 100 אלף ₪")["result"]
+    assert res.residue_check_passed and res.output_text == "הסכום הוא עד 100 אלף ₪"
+
+
 # ---------------------------------------------------------------- per-term action (Shay, PR #17)
 @pytest.mark.parametrize("action, want", [
     (Action.PSEUDONYMIZE, "עדכון על TERM_001 מחר"),

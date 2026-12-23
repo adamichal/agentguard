@@ -406,6 +406,8 @@ def test_detect_with_info_without_model():
     "פרטי פרויקט ופרטי התקשרות",
     "פרויקט משרד השיכון באזור",
     "פרויקט בינוי מוסדות",
+    "פרויקטים שביצועם הוזמנו מטעם החברה",
+    "פרויקט מטעם החברה",
 ])
 def test_ordinary_words_after_project_are_not_a_name(text):
     assert not [g for g in _cats(text) if g[0] == "PROJECT"], _cats(text)
@@ -448,3 +450,43 @@ def test_these_first_names_with_a_surname_are_still_found():
                        ("יוסף מזרחי הגיש", "יוסף מזרחי"), ("רות ויצמן הגישה", "רות ויצמן"),
                        ("תהילה ורדימון חתמה", "תהילה ורדימון")]:          # a surname that starts with ו
         assert ("PERSON", name) in _cats(text), (text, _cats(text))
+
+
+# ---- review on #31 (Shay)
+@pytest.mark.parametrize("text, name", [
+    ("פוליסה של חברת ביטוח הראל", "הראל"),
+    ("חוזה עם חברת ניהול אלפא", "אלפא"),
+    ("חברת הנדסה גלבוע הגישה הצעה", "גלבוע"),
+])
+def test_a_name_after_a_kind_of_company_is_still_found(text, name):
+    assert ("ORG", name) in _cats(text), _cats(text)
+
+
+def test_company_name_in_quotes_is_found_but_a_page_number_is_not():
+    assert ("ORG", 'אלפא בע"מ') in _cats('נחתם מול "אלפא בע"מ" אתמול') or \
+        any(g[0] == "ORG" and "אלפא" in g[1] for g in _cats('נחתם מול "אלפא בע"מ" אתמול'))
+    assert not [g for g in _cats("סכום מחירי הפריטים בעמ' 5") if g[0] == "ORG"]
+    assert not [g for g in _cats("האם פרק ג בעמ 74 זהה") if g[0] == "ORG"]
+    assert ("ORG", 'אלפא בע"מ') in _cats('אלפא בע"מ 512345679')                 # a number after בע"מ is fine
+    for text in ["אישור מחברת חשמל לגבי העבודה", "משטרה, בזק, חברת חשמל וכו'"]:
+        assert not [g for g in _cats(text) if g[0] == "ORG" and g[1] in ("לגבי", "וכו'")], _cats(text)
+
+
+@pytest.mark.parametrize("text, name", [("דנה להב חתמה", "דנה להב"), ("דנה להט הגישה", "דנה להט"),
+                                        ("דנה והב הגישה", "דנה והב")])
+def test_short_surnames_that_start_like_a_prefix_are_found(text, name):
+    assert ("PERSON", name) in _cats(text), _cats(text)
+
+
+def test_single_letter_after_a_first_name_does_not_crash():
+    _cats("מיכל ו ודוד ו")
+
+
+@pytest.mark.parametrize("text, name", [("פרויקט נמל חיפה נדחה", "נמל חיפה"), ("פרויקט מגדלי הים", "מגדלי הים")])
+def test_project_names_with_a_city_or_a_definite_second_word(text, name):
+    assert ("PROJECT", name) in _cats(text), _cats(text)
+
+
+@pytest.mark.parametrize("text, name", [("מר דוד", "דוד"), ('עו"ד מיכל לוי', "מיכל לוי"), ("מר יוסף כהן", "יוסף כהן")])
+def test_common_word_first_names_with_a_title_are_found(text, name):
+    assert ("PERSON", name) in _cats(text), _cats(text)

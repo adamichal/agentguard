@@ -63,7 +63,8 @@ def _surname_like_he(tok: str) -> bool:
     return (_is_he(tok) and len(tok) >= 2 and tok not in L.STOP_HE
             and not tok.startswith("ה") and not tok.endswith(("ים", "ות"))
             # "וזמן", "ובעיר", "מלהתקשר": a word with prefixes glued on, not a surname (ווקנין, ויצמן are)
-            and not (tok[0] == "ו" and tok[1] in "בהלמכש") and not tok.startswith(("מלה", "לה"))
+            and not (len(tok) >= 5 and tok[0] == "ו" and tok[1] in "בהלמכש")   # ובעיר, ולנספח (not והב)
+            and not (len(tok) >= 5 and tok.startswith(("מלה", "לה")))          # מלהתקשר, להלן (not להב, להט)
             and _strip_prefix(tok, _CITY_FIRST_WORDS) is None)
 
 
@@ -83,7 +84,7 @@ _SURNAME_PARTICLES = {"בן", "בר", "אבו", "אבן", "בית"}           # 
 def _known_surname_he(tok: str) -> bool:
     """For a first name that is also a common word ("מתן", "אלון"): a surname from the list, or one with a
     surname-only ending. "שירותי" and "פרטיים" are neither, "גולדשטיין" and "אברמוביץ" are."""
-    glued = tok[0] == "ו" and tok[1] not in "וי"                 # "וזמן" is "and time", ווקנין is a surname
+    glued = len(tok) >= 2 and tok[0] == "ו" and tok[1] not in "וי"   # "וזמן" is "and time", ווקנין is a surname
     if tok in L.SURNAMES_HE or (len(tok) >= 4 and tok.endswith(_SURNAME_ENDINGS) and tok not in L.STOP_HE
                                 and not glued):
         return True
@@ -185,7 +186,9 @@ _ORG_SUF_EN = _alt(L.ORG_SUFFIXES_EN)
 def _orgs(text: str) -> list[RawHit]:
     hits: list[RawHit] = []
     # Hebrew: up to 3 words before בע"מ, cut at a break word or a "חברת"-like head
-    for m in re.finditer(rf"(?P<n>(?:{HWH}\s+){{1,3}})(?P<suf>{_ORG_SUF_HE})(?![{H}{GERESH}])", text):   # not "בעמ' 5" (page)
+    for m in re.finditer(rf"(?P<n>(?:{HWH}\s+){{1,3}})(?P<suf>{_ORG_SUF_HE})(?![{H}])", text):
+        if '"' not in m.group("suf") and '״' not in m.group("suf") and re.match(r"['׳]?\s*\d", text[m.end():]):
+            continue                                       # "בעמ' 5", "בעמ 74": a page, not בע"מ
         words = list(re.finditer(HWH, m.group("n")))
         keep = []
         for w in reversed(words):
@@ -214,17 +217,29 @@ def _orgs(text: str) -> list[RawHit]:
             hits.append(RawHit(s, m.end(), Category.ORG, 0.8, "rules", "ושות'"))
     # "חברת X [Y]" without a suffix: weaker
     heads = _alt(["חברת", "קבוצת", "עמותת", "בנק", "עיריית", "מועצת", "קופת חולים"])
-    for m in re.finditer(rf"{PFX}(?P<h>{heads})\s+(?P<n>{HWH}(?:\s+{HWH})?|{EW}(?:\s+{EW})?)", text):
+    for m in re.finditer(rf"{PFX}(?P<h>{heads})\s+(?P<n>{HWH}(?:\s+{HWH}){{0,2}}|{EW}(?:\s+{EW})?)", text):
         words = m.group("n").split()
-        while words and (words[-1] in L.STOP_HE or words[-1] in L.ORG_BREAK_HE):
-            words.pop()
+        generic = bool(words) and words[0] in L.ORG_GENERIC_HE
+        if generic:
+            # "חברת ביטוח הראל" -> הראל; "חברת חשמל" -> nothing. The word after a kind of company is a name
+            # only if it does not look like an adjective or a verb ("חברת ביטוח מוכרת", "חברת חשמל תחבר")
+            words = [w for w in words[1:2]
+                     if re.fullmatch(r"[א-ת]{2,}", w) and w[0] != "ו" and not w.endswith(("ת", "ים", "ות"))
+                     and not (len(w) == 4 and w[0] in "תינ") and w not in L.STOP_HE
+                     and w not in L.PROJECT_STOP_HE and w not in L.PROJECT_HEAD_STOP_HE]
+        else:
+            words = words[:2]
+        while words and (words[-1] in L.STOP_HE or words[-1] in L.ORG_BREAK_HE or words[-1] in L.PROJECT_HEAD_STOP_HE):
+            words.pop()                                    # "חברת בזק לגבי" -> בזק
         if not words or words[0] in L.STOP_HE or words[0] in L.ORG_GENERIC_HE:
-            continue                                       # "חברת חשמל", "חברת ביטוח": a kind of company
-        if m.group("h") in ("חברת", "קבוצת", "עמותת") and words[0].startswith("ה"):
+            continue
+        if (generic or m.group("h") in ("חברת", "קבוצת", "עמותת")) and words[0].startswith("ה") \
+                and not (generic and len(words[0]) >= 4 and words[0] not in L.STOP_HE and len(words) == 1):
             continue                                       # "חברת הביטוח" = a generic noun
         name = " ".join(words)
-        s = m.start("h") if m.group("h") not in ("חברת", "קבוצת", "עמותת") else m.start("n")
-        hits.append(RawHit(s, m.start("n") + len(name), Category.ORG, 0.65, "rules", "head + name"))
+        n0 = m.start("n") + m.group("n").find(name)
+        s = m.start("h") if m.group("h") not in ("חברת", "קבוצת", "עמותת") and not generic else n0
+        hits.append(RawHit(s, n0 + len(name), Category.ORG, 0.65, "rules", "head + name"))
     return hits
 
 
@@ -290,8 +305,11 @@ def _projects(text: str) -> list[RawHit]:
         if not quoted and _is_he(parts[0]):
             # an unquoted Hebrew name is "X ה-Y" (שער הנגב, מגדלי הים): one word after "פרויקט" is almost
             # always an ordinary word in contracts (כאמור, במשך, עבודה, בינוי). Single names: quotes or dictionary
-            if len(parts) != 2 or not parts[1].startswith("ה") or len(parts[1]) < 3 \
-                    or parts[0][0] == "ו" or parts[0] in L.PROJECT_HEAD_STOP_HE:
+            second_ok = parts[1].startswith("ה") and len(parts[1]) >= 3 or parts[1] in L.CITIES_HE \
+                if len(parts) == 2 else False                  # שער הנגב, מגדלי הים, נמל חיפה
+            if not second_ok \
+                    or parts[0][0] == "ו" or parts[0] in L.PROJECT_HEAD_STOP_HE \
+                    or (len(parts[0]) >= 6 and parts[0].startswith(("של", "שב", "שה"))):   # שביצועם, שהיקפו
                 continue
         name = " ".join(parts).strip('"“”')
         s = text.find(name, m.start("n"))
