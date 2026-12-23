@@ -93,7 +93,9 @@ def _persons(text: str) -> list[RawHit]:
                 prev2 = toks[i - 2][0] if i > 1 else ""
                 context = prev in L.TITLES_HE or prev.rstrip(":") in L.ROLE_WORDS_HE \
                     or (prev == ":" and prev2 in L.ROLE_WORDS_HE)
-                if first in L.AMBIGUOUS_FIRST_HE and not context and not _strong_surname_he(toks[i + 1][0]):
+                # a first name that is also a common word ("מתן שירותי", "חיים פרטיים") needs a title, a role
+                # word or a surname from the list: a surname-looking word alone is not enough
+                if first in L.AMBIGUOUS_FIRST_HE and not context and toks[i + 1][0] not in L.SURNAMES_HE:
                     continue
                 conf = 0.85 if context else 0.75
                 hits.append(RawHit(start, end, Category.PERSON, conf, "rules", "first name + surname"))
@@ -219,10 +221,13 @@ def _locations(text: str) -> list[RawHit]:
 def _projects(text: str) -> list[RawHit]:
     hits: list[RawHit] = []
     words = _alt(L.PROJECT_WORDS)
-    stop = set(L.STOP_HE) | {"נספח", "סעיף", "שלב", "מס'", "החדש", "הזה", "זה"}
+    stop = set(L.STOP_HE) | L.PROJECT_STOP_HE | {"נספח", "סעיף", "שלב", "מס'", "החדש", "הזה", "זה"}
     for m in re.finditer(rf"{PFX}(?:{words})\s+(?P<n>(?:{HW}|\"[^\"]{{2,30}}\"|“[^”]{{2,30}}”)(?:\s+{HW}){{0,1}}"
                          rf"|{EW}(?:\s+{EW}){{0,2}})", text):
         name = m.group("n")
+        quoted = re.match(r'"[^"]{2,30}"|“[^”]{2,30}”', name)
+        if quoted:
+            name = quoted.group(0)                         # 'פרויקט "גשר הזהב" נדחה' -> גשר הזהב
         parts = name.split()
         while parts and (parts[-1] in stop or set(parts[-1]) <= set(L.HEB_PREFIXES)):
             parts.pop()

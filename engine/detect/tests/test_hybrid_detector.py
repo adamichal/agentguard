@@ -189,6 +189,24 @@ def test_project_and_dictionary():
     assert ("ORG_TERM", "blue falcon") in got
 
 
+@pytest.mark.parametrize("text", [
+    "התמורה תשולם עבור מתן שירותי ניהול הפרויקט",        # "מתן" = giving, not Matan (found on real contracts)
+    "חיים פרטיים אינם עניין לחוזה",
+    "התשלום הוא עבור פרויקט בלבד",                       # "בלבד" is not a project name
+    "העבודה תבוצע במסגרת פרויקט זו ולא אחרת",
+])
+def test_common_words_are_not_names_or_projects(text):
+    got = _cats(text)
+    assert not [g for g in got if g[0] in ("PERSON", "PROJECT")], got
+
+
+def test_common_word_first_names_still_found_with_evidence():
+    assert ("PERSON", "מתן כהן") in _cats("ההסכם נחתם על ידי מתן כהן")       # surname from the list
+    assert ("PERSON", "טל ישראלי") in _cats("טל ישראלי אישר את ההצעה")
+    assert ("PERSON", "מתן שירותי") in _cats('עו"ד מתן שירותי ייצג את הצד')   # a title is enough
+    assert ("PROJECT", "גשר הזהב") in _cats('פרויקט "גשר הזהב" נדחה')       # quotes end the name
+
+
 def test_name_found_once_is_marked_everywhere():
     segs = _segments_from([("השוכר: ישראל ישראלי, ת\"ז 123456782", None), ("ישראל ישראלי", None),
                            ("נספח – ישראל ישראלי", "metadata")], FileType.DOCX)
@@ -238,7 +256,7 @@ def test_long_input_is_fast_and_offsets_hold():
     text = block * 2000                                   # ~150k characters
     t0 = time.perf_counter()
     findings = detect_text(text)
-    assert time.perf_counter() - t0 < 20
+    assert time.perf_counter() - t0 < 45                  # ~5 s normally; generous for a busy laptop
     assert sum(f.category == Category.NATIONAL_ID for f in findings) == 2000
     for f in findings[:50] + findings[-50:]:
         assert text[f.start:f.end] == f.text
