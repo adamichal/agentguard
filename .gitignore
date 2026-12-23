@@ -230,3 +230,19 @@ dist/
 *.vault
 *.vault.db
 .pytest_cache/
+
+# --- Server database (development) ---
+# SQLite's own side files: created and changed automatically while the server runs, never needed in git.
+*.db-wal
+*.db-shm
+# TEMP (development only): server/api/agentguard.db is still committed on purpose so the system tests can run against it.
+# It holds the development admin: its password hash and the development TOTP secret (ADMIN_PASSWORD / ADMIN_TOTP_SECRET
+# in server/api/.env), plus hashes of sessions and enrollment codes. These are NOT real secrets.
+# TODO before any real use:
+#   1. add "*.db" to this file and remove the file from git (git rm --cached server/api/agentguard.db);
+#   2. replace the admin that is created from .env on first start with a real admin registration (the manager signs up
+#      and sets their own password and TOTP), and make production refuse the development values;
+#   3. merge with Squash so the database does not stay in main's history.
+
+# the development server database is local only (see the note above): never commit it
+server/api/*.db

@@ -1,0 +1,12 @@
+[project]
+name = "agentguard-reporter"
+version = "0.1.0"
+description = "EventReporter: durable, encrypted, non-blocking delivery of metadata events to the AgentGuard server"
+requires-python = ">=3.11"
+dependencies = ["agentguard-contracts"]
+
+[tool.setuptools.packages.find]
+include = ["agentguard_reporter*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

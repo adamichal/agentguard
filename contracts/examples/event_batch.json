@@ -1,0 +1,25 @@
+[
+  {
+    "event_id": "e-1",
+    "event_type": "risk_remediated",
+    "device_id": "d-1",
+    "employee_id": "emp-7",
+    "app": "chatgpt",
+    "channel": "web",
+    "event_time": "2026-12-14T18:00:00Z",
+    "item_kind": "text",
+    "file_type": null,
+    "risk_categories": [
+      "PERSON",
+      "NATIONAL_ID"
+    ],
+    "risk_level": "high",
+    "warning_displayed": true,
+    "employee_response": "approved",
+    "message_sent": true,
+    "risk_still_present": false,
+    "coverage_status": "full",
+    "agent_version": "0.1.0",
+    "policy_version": 1
+  }
+]
