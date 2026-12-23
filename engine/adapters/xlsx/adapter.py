@@ -321,18 +321,25 @@ def _sync_table_columns(ws, table) -> None:
         col.name = name
 
 
+# Hebrew prefix letters (ו ה ב כ ל מ ש) may be glued to a value: "לדנה לוי" still holds "דנה לוי".
+_PREFIX_OK = r"(?<![^\W\u05d5\u05d4\u05d1\u05db\u05dc\u05de\u05e9])"
+
+
 def _raw_pattern(value: str, key: str):
-    """The same matching rules as the Word adapter's raw scan (docx/raw.py): any whitespace between
-    words, any letter case; a number does not match inside a longer one (1500 is not in 15000), and a
-    stripped hidden value only as whole words. None for values too short to search for."""
+    """How a removed value is searched for in the raw XML. Any letter case and any whitespace between
+    words, but only as whole words: "Tal" is not found in horizontal="center", "major" is found in
+    "Major". A number does not match inside a longer one (1500 is not in 15000); a Hebrew prefix letter
+    in front is allowed. A stripped hidden value counts only as whole words (as in doccommon.ops).
+    None for values too short to search for."""
     value = doc_ops._norm(value)
     if len(value) < RAW_MIN_LEN:
         return None
     body = r"\s+".join(re.escape(word) for word in value.split(" "))
     if key.startswith(doc_ops.HIDDEN_KEY):
         return re.compile(rf"(?<!\w){body}(?!\w)", re.IGNORECASE)
-    return re.compile((r"(?<!\d)" if value[0].isdigit() else "") + body
-                      + (r"(?!\d)" if value[-1].isdigit() else ""), re.IGNORECASE)
+    start = r"(?<!\d)" if value[0].isdigit() else (_PREFIX_OK if value[0].isalpha() else "")
+    end = r"(?!\d)" if value[-1].isdigit() else (r"(?!\w)" if value[-1].isalpha() else "")
+    return re.compile(start + body + end, re.IGNORECASE)
 
 
 RAW_MIN_LEN = 3
