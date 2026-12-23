@@ -1,3 +1,4 @@
+import contextlib
 import sys
 import threading
 import time
@@ -269,3 +270,23 @@ def test_agent_client_talks_to_the_pipe_server(tmp_path, engine):
         server.stop()
     with pytest.raises(AgentUnavailable):
         AgentClient(addr, fam, b"k" * 32).call({"type": "x"})
+
+
+def test_hotkeys_are_sent_by_key_code_so_they_work_with_a_hebrew_layout():
+    """A character ("a") has no key in the Hebrew layout: pynput would send it as text and Ctrl+A / Ctrl+C would do nothing."""
+    class Recorder:
+        def __init__(self):
+            self.tapped = []
+
+        @contextlib.contextmanager
+        def pressed(self, *keys):
+            yield
+
+        def tap(self, key):
+            self.tapped.append((key.vk, key.char))
+
+    keys = C.PynputKeys.__new__(C.PynputKeys)
+    keys.kb = Recorder()
+    for k in "acv":
+        keys.hotkey(k)
+    assert keys.kb.tapped == [(0x41, None), (0x43, None), (0x56, None)]

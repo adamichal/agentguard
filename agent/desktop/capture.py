@@ -94,8 +94,11 @@ class PynputKeys:
         self.kb = keyboard.Controller()
 
     def hotkey(self, key: str) -> None:
+        # By key code, not by character: with a Hebrew layout pynput finds no key for "a" and sends it as text, so Ctrl+A /
+        # Ctrl+C did nothing, the box looked empty and the message went out unscanned.
+        vk = keyboard.KeyCode.from_vk(ord(key.upper()))
         with self.kb.pressed(keyboard.Key.ctrl):
-            self.kb.tap(key)
+            self.kb.tap(vk)
 
     def tap_enter(self) -> None:
         self.kb.tap(keyboard.Key.enter)
