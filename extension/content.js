@@ -34,7 +34,8 @@ function watchUrl() {
   if (id === urlId) return;
   const wasNew = urlId === null;
   urlId = id;
-  if (id && wasNew && lastSentId?.startsWith("new:") && Date.now() - lastSentAt < REBIND_WINDOW_MS) {
+  const justSent = bypass || Date.now() - lastSentAt < REBIND_WINDOW_MS;   // bypass: the URL can change while resend() still runs
+  if (id && wasNew && lastSentId?.startsWith("new:") && justSent) {
     rebindFrom = lastSentId;          // our new chat just got its real id
   } else {
     rebindFrom = null;                // the user opened some other chat
@@ -49,6 +50,12 @@ function nextConversation() {
   }
   tempId ??= "new:" + crypto.randomUUID();
   return { conversation_id: tempId, previous_conversation_id: null };
+}
+
+// Until the second message moves the tokens to the real id, the agent still keeps them under the temporary one.
+function restoreConversation() {
+  watchUrl();
+  return urlId ? { conversation_id: rebindFrom ?? urlId } : null;   // no id: the agent picks the scope from the tokens
 }
 
 if (SITE) setInterval(watchUrl, 1000);   // notice the moment the site gives a new chat its id
@@ -508,7 +515,7 @@ async function restoreAnswers() {
   if (restoring) return;
   restoring = true;
   try {
-    const conversation = urlId ? { conversation_id: urlId } : null;   // no id: the agent picks the scope from the tokens
+    const conversation = restoreConversation();
     for (const node of answerTextNodes()) {
       const before = node.nodeValue;
       if (tried.get(node) === before) continue;      // already asked about exactly this text
