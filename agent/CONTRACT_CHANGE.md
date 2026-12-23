@@ -127,3 +127,11 @@ Still open: run the packaged build and the installer on the test machine; live c
 multi-file selection, Save dialogs, Cancel/address bar/folder cases; a window page to enter the enrollment code in the installer;
 restore *inside* the approval window as a tab (today: separate window from the tray); `rebind_scope` for new chats; real
 detector/planner/xlsx from Agam; the five protocol additions from Shai.
+
+## 6. Contracts 1.2 in the agent (23.12): `previous_conversation_id`
+
+- `NmSession` reads `previous_conversation_id` (optional, from `scan_text` and `scan_files_begin`) and passes it to `AgentService.scan_for_nm`.
+- Before the scan, `_rebind_conversation` calls `vault.rebind_conversation(app, previous, current)` when: the policy scope is `conversation`, the previous id starts with `new:`, the current id is real (does not start with `new:`), and the ids differ. `ValueError` (the real chat already has mappings) is ignored; any other failure is logged by type only and never blocks the send (worst case the numbering restarts).
+- Desktop: no conversation id exists, so `conversation_for()` uses the constant `desktop:<app>` (see KNOWN_GAPS row 9).
+- Tests: `agent/tests/test_conversation_rebind.py` (spy vault, 11 cases) and `tests/e2e/test_new_chat_rebind.py` (real encrypted vault: tokens and restore carry over; old extension without the field starts again).
+- Needs Shai's extension to send `conversation_id` (`new:<uuid>` per tab) and `previous_conversation_id` once.

@@ -51,6 +51,7 @@ class _Upload:
     app: str
     text: str | None
     conversation_id: str | None
+    previous_conversation_id: str | None
     assemblers: dict[str, FileAssembler]
     order: list[str]
 
@@ -99,12 +100,14 @@ class NmSession:
                 first = exc.errors()[0]
                 raise RequestError("bad_request", f"Invalid message ({'.'.join(map(str, first['loc']))})") from None
             conversation_id = raw.get("conversation_id") if isinstance(raw.get("conversation_id"), str) else None
+            previous_id = raw.get("previous_conversation_id")          # contracts 1.2, set once after a new chat got its real id
+            previous_id = previous_id if isinstance(previous_id, str) else None
             if isinstance(msg, Hello):
                 self._hello(msg)
             elif isinstance(msg, ScanText):
-                self._start_scan(msg.req_id, msg.app, msg.text, [], conversation_id)
+                self._start_scan(msg.req_id, msg.app, msg.text, [], conversation_id, previous_id)
             elif isinstance(msg, ScanFilesBegin):
-                self._files_begin(msg, conversation_id)
+                self._files_begin(msg, conversation_id, previous_id)
             elif isinstance(msg, FileChunk):
                 self._file_chunk(msg)
             elif isinstance(msg, Cancel):
@@ -129,7 +132,8 @@ class NmSession:
         self._send(HelloAck(req_id=msg.req_id, agent_version=AGENT_VERSION, policy_version=policy.policy_version,
                             sites={s.app: list(s.host_patterns) for s in policy.sites}))
 
-    def _files_begin(self, msg: ScanFilesBegin, conversation_id: str | None) -> None:
+    def _files_begin(self, msg: ScanFilesBegin, conversation_id: str | None,
+                     previous_id: str | None = None) -> None:
         with self._lock:
             if msg.req_id in self._uploads or msg.req_id in self._inflight:
                 raise RequestError("bad_request", "A request with this req_id is already in progress.")
@@ -148,7 +152,7 @@ class NmSession:
             except ChunkError as exc:
                 raise RequestError("bad_request", str(exc)) from None
         with self._lock:
-            self._uploads[msg.req_id] = _Upload(msg.app, msg.text, conversation_id, assemblers,
+            self._uploads[msg.req_id] = _Upload(msg.app, msg.text, conversation_id, previous_id, assemblers,
                                                 [m.file_id for m in msg.files])
 
     def _file_chunk(self, msg: FileChunk) -> None:
@@ -172,7 +176,7 @@ class NmSession:
                          for a in (up.assemblers[i] for i in up.order)]
             except ChunkError as exc:
                 raise RequestError("bad_request", str(exc)) from None
-            self._start_scan(msg.req_id, up.app, up.text, files, up.conversation_id)
+            self._start_scan(msg.req_id, up.app, up.text, files, up.conversation_id, up.previous_conversation_id)
 
     def _cancel(self, req_id: str) -> None:
         with self._lock:
@@ -185,16 +189,16 @@ class NmSession:
         # no reply, ever: the request may already be finished
 
     # ------------------------------------------------------------------ one scan, on its own thread
-    def _start_scan(self, req_id, app, text, files, conversation_id) -> None:
+    def _start_scan(self, req_id, app, text, files, conversation_id, previous_id=None) -> None:
         with self._lock:
             if req_id in self._inflight:
                 raise RequestError("bad_request", "A request with this req_id is already in progress.")
             self._inflight.add(req_id)
             self._cancel_events[req_id] = threading.Event()
-        threading.Thread(target=self._scan_thread, args=(req_id, app, text, files, conversation_id),
+        threading.Thread(target=self._scan_thread, args=(req_id, app, text, files, conversation_id, previous_id),
                          daemon=True, name=f"nm-scan-{req_id[:8]}").start()
 
-    def _scan_thread(self, req_id, app, text, files, conversation_id) -> None:
+    def _scan_thread(self, req_id, app, text, files, conversation_id, previous_id=None) -> None:
         total = max(1, len(files))
         state = {"stage": "scanning"}
         done = threading.Event()
@@ -212,7 +216,8 @@ class NmSession:
                 self._progress(req_id, "scanning", 0, total)
                 threading.Thread(target=beat, daemon=True).start()
                 outcome = self.service.scan_for_nm(app, text, files, conversation_id, on_stage,
-                                                   cancel=self._cancel_events.get(req_id))
+                                                   cancel=self._cancel_events.get(req_id),
+                                                   previous_conversation_id=previous_id)
             finally:
                 done.set()
             self._deliver(req_id, outcome)

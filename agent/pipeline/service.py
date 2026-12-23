@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from dataclasses import dataclass, field
 from typing import Callable
 import mimetypes
@@ -40,6 +41,17 @@ from agent.worker_ui.decision import enforce_block_mode
 from .worker import SubprocessWorker, Worker, cancel_decision
 
 _SUFFIX_TYPES = {".pdf": FileType.PDF, ".docx": FileType.DOCX, ".xlsx": FileType.XLSX}
+
+
+log = logging.getLogger(__name__)
+
+
+def conversation_for(app: str, conversation_id: str | None) -> str | None:
+    """The conversation id a job runs under. The desktop apps give us none, so each desktop app gets one
+    constant id ("desktop:<app>"): every chat in that app shares one mapping set (KNOWN_GAPS row 9)."""
+    if conversation_id:
+        return conversation_id
+    return f"desktop:{app}" if app.endswith("_desktop") else None
 
 
 @dataclass
@@ -211,17 +223,22 @@ class AgentService:
     # ------------------------------------------------------------------ Native Messaging (nm.py) entry points
     def scan_for_nm(self, app: str, text: str | None, files: list[InFile], conversation_id: str | None = None,
                     on_stage: Callable[[str], None] | None = None,
-                    cancel: threading.Event | None = None) -> NmOutcome:
+                    cancel: threading.Event | None = None,
+                    previous_conversation_id: str | None = None) -> NmOutcome:
         """One extension request (text and/or files already assembled in memory). Blocks until the employee decided."""
         channel = "desktop" if app.endswith("_desktop") else "web"
         try:
             return self.queues.submit(channel, lambda: self._process_nm(app, text, files, conversation_id,
-                                                                        on_stage, cancel)).result()
+                                                                        on_stage, cancel,
+                                                                        previous_conversation_id)).result()
         except Exception as exc:  # noqa: BLE001
             return NmOutcome("error", error=ErrorInfo(code="internal", message=f"{type(exc).__name__} in the agent"))
 
-    def _process_nm(self, app, text, files, conversation_id, on_stage, cancel=None) -> NmOutcome:
+    def _process_nm(self, app, text, files, conversation_id, on_stage, cancel=None,
+                    previous_conversation_id=None) -> NmOutcome:
         policy = self.policies.current()
+        conversation_id = conversation_for(app, conversation_id)
+        self._rebind_conversation(policy, app, previous_conversation_id, conversation_id)
         job_id = str(uuid.uuid4())
         job_dir = self.work_dir / job_id
         try:
@@ -256,6 +273,22 @@ class AgentService:
         finally:
             self.engine.cleanup(job_id)
             shutil.rmtree(job_dir, ignore_errors=True)
+
+    def _rebind_conversation(self, policy, app: str, previous_id: str | None, conversation_id: str | None) -> None:
+        """A new chat got its real id (contracts 1.2): carry the tokens of its temporary "new:<uuid>" over to it."""
+        if (policy.pseudonym_scope != "conversation" or not previous_id or not conversation_id
+                or not previous_id.startswith("new:") or conversation_id.startswith("new:")
+                or previous_id == conversation_id):
+            return
+        rebind = getattr(self.engine.vault, "rebind_conversation", None)
+        if rebind is None:
+            return
+        try:
+            rebind(app, previous_id, conversation_id)
+        except ValueError:
+            pass                      # the real chat already has mappings of its own: keep them
+        except Exception as exc:  # noqa: BLE001 - worst case the numbering restarts; never block the send
+            log.warning("rebind_conversation failed: %s", type(exc).__name__)
 
     def restore(self, text: str, app: str | None = None, conversation_id: str | None = None) -> tuple[str, int]:
         """Put the real values back into an AI answer (the vault does the work; nothing leaves the PC)."""
@@ -308,9 +341,11 @@ class AgentService:
                 files.append(JobFile(file_id=file_id, name=src.name,
                                      file_type=_SUFFIX_TYPES.get(src.suffix.lower(), FileType.TEXT),
                                      size=dst.stat().st_size, path=str(dst)))
-            scope = scope_for(policy.pseudonym_scope, app=req.app, conversation_id=None, job_id=job_id)
+            conversation_id = conversation_for(req.app, None)               # desktop: one mapping set per app (KNOWN_GAPS 9)
+            scope = scope_for(policy.pseudonym_scope, app=req.app, conversation_id=conversation_id, job_id=job_id)
+            extra = {"conversation_id": conversation_id} if "conversation_id" in Job.model_fields else {}
             job = Job(job_id=job_id, channel="desktop", app=req.app, text=req.text or None, files=files,
-                      scope_id=scope, created_at=datetime.now(timezone.utc))
+                      scope_id=scope, created_at=datetime.now(timezone.utc), **extra)
             result = self._run_job(job, policy, allow_drop=True)
             if result.status == "error":
                 err = result.error or ErrorInfo(code="internal", message="scan failed")
