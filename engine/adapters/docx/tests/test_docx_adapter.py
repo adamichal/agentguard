@@ -288,7 +288,6 @@ def test_plain_document_is_still_fully_covered(tmp_path, adapter):
     assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "full"
 
 
-<<<<<<< HEAD
 # ---------------------------------------------------------------- raw XML: scrub + residues
 EMAIL = "dana@alpha.co.il"
 
@@ -350,7 +349,8 @@ def test_error_messages_do_not_contain_the_file_path(tmp_path, adapter):
         if content:
             bad.write_bytes(content)
         assert "דנה" not in adapter.extract(bad, "f").error.message
-=======
+
+
 @pytest.mark.parametrize("ctype,xml", [
     ("application/vnd.ms-office.classificationlabels+xml",
      '<l:labelList xmlns:l="http://schemas.microsoft.com/office/2020/mipLabelMetadata"><l:label id="{1-2}"/>'
@@ -367,4 +367,3 @@ def test_office_boilerplate_parts_do_not_open_the_window(tmp_path, adapter, ctyp
     d = docx.Document()
     d.part.relate_to(Part(PackURI("/word/x9.xml"), ctype, xml.encode(), d.part.package), _REL + "customXml")
     assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "full"
->>>>>>> michal/pre-demo-fixes
