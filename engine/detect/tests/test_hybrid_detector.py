@@ -218,6 +218,13 @@ def test_more_names_are_found(text, want):
     assert ("PERSON", want) in _cats(text)
 
 
+@pytest.mark.parametrize("name", ["נתן אברמוביץ", "אלון גולדשטיין", "עידן בן ארי", "גיא רוזנברג",   # May's review on #29
+                                  "מתן כהן", "חיים כהן", "גיא לוי", "רם שפירא", "אורן מזרחי",
+                                  "מתן אברמוביץ", "חיים ברקוביץ", "יעל גבריאלי", "אלון סנדרוביץ"])  # Michal, #30
+def test_common_word_first_name_with_a_real_surname_is_found(name):
+    assert ("PERSON", name) in _cats(f"נכח בישיבה {name} ואישר")
+
+
 def test_title_with_a_known_surname_alone_and_after_ve():
     got = _cats("נכחו גב' לוי ומר כהן")
     assert ("PERSON", "לוי") in got and ("PERSON", "כהן") in got
@@ -231,6 +238,7 @@ def test_company_numbers_are_masked(text):
 @pytest.mark.parametrize("word", ["כזה", "אחד", "מהר", "מתי", "דנן", "כאן", "ואז", "בסך"])
 def test_function_words_after_project_are_not_a_name(word):            # blocked two court rulings
     assert not [g for g in _cats(f"בעניין פרויקט {word} נאמר") if g[0] == "PROJECT"]
+    assert not [g for g in _cats(f'בעניין "פרויקט {word}" נאמר') if g[0] == "PROJECT"]   # closing quote glued on
 
 
 def test_name_found_once_is_marked_everywhere():

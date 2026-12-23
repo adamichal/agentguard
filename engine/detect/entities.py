@@ -70,6 +70,23 @@ def _strong_surname_he(tok: str) -> bool:
     return tok in L.SURNAMES_HE or (len(tok) >= 4 and tok.endswith("י") and tok not in L.STOP_HE)
 
 
+# surname endings that ordinary Hebrew words do not have: אברמוביץ, גולדשטיין, פרידמן, קוזלובסקי, רוזנברג
+_SURNAME_ENDINGS = ("וביץ", "ביץ'", "ביץ", "וויץ", "סקי", "צקי", "שטיין", "שטין", "ברג", "בורג", "מן", "מאן",
+                    "פלד", "ייב", "יאן", "ידזה", "שווילי", "בך", "באום", "ולד", "פלר", "וב")
+
+
+_SURNAME_PARTICLES = {"בן", "בר", "אבו", "אבן", "בית"}           # first part of a two-word surname
+
+
+def _known_surname_he(tok: str) -> bool:
+    """For a first name that is also a common word ("מתן", "אלון"): a surname from the list, or one with a
+    surname-only ending. "שירותי" and "פרטיים" are neither, "גולדשטיין" and "אברמוביץ" are."""
+    if tok in L.SURNAMES_HE or (len(tok) >= 4 and tok.endswith(_SURNAME_ENDINGS) and tok not in L.STOP_HE):
+        return True
+    # a surname made of a name + י: גבריאלי, אברהמי, דודי ("שירותי" is not: "שירות" is no name)
+    return len(tok) >= 4 and tok.endswith("י") and (tok[:-1] in L.FIRST_NAMES_HE or tok[:-1] in L.SURNAMES_HE)
+
+
 def _persons(text: str) -> list[RawHit]:
     hits: list[RawHit] = []
     toks = _tokens(text)
@@ -83,8 +100,8 @@ def _persons(text: str) -> list[RawHit]:
             start = e - len(first)
             j, end, parts = i + 1, e, 1
             while j < n and parts < 3 and _surname_like_he(toks[j][0]) and toks[j][1] - end <= 1:
-                if parts == 2 and not _strong_surname_he(toks[j][0]):
-                    break                                    # 3rd word only if it looks like a surname
+                if parts == 2 and not _strong_surname_he(toks[j][0]) and toks[j - 1][0] not in _SURNAME_PARTICLES:
+                    break                                    # 3rd word only if it looks like a surname (or בן ארי)
                 end = toks[j][2]
                 parts += 1
                 j += 1
@@ -95,7 +112,9 @@ def _persons(text: str) -> list[RawHit]:
                     or (prev == ":" and prev2 in L.ROLE_WORDS_HE)
                 # a first name that is also a common word ("מתן שירותי", "חיים פרטיים") needs a title, a role
                 # word or a surname from the list: a surname-looking word alone is not enough
-                if first in L.AMBIGUOUS_FIRST_HE and not context and toks[i + 1][0] not in L.SURNAMES_HE:
+                compound = parts == 3 and toks[i + 1][0] in _SURNAME_PARTICLES     # עידן בן ארי
+                if first in L.AMBIGUOUS_FIRST_HE and not context and not compound \
+                        and not _known_surname_he(toks[i + 1][0]):
                     continue
                 conf = 0.85 if context else 0.75
                 hits.append(RawHit(start, end, Category.PERSON, conf, "rules", "first name + surname"))
@@ -251,9 +270,10 @@ def _projects(text: str) -> list[RawHit]:
         if quoted:
             name = quoted.group(0)                         # 'פרויקט "גשר הזהב" נדחה' -> גשר הזהב
         parts = name.split()
-        while parts and (parts[-1] in stop or set(parts[-1]) <= set(L.HEB_PREFIXES)):
+        bare = lambda w: w.strip(GERESH + "“”,.;:")      # noqa: E731  'פרויקט דנן"' -> דנן
+        while parts and (bare(parts[-1]) in stop or set(bare(parts[-1])) <= set(L.HEB_PREFIXES)):
             parts.pop()
-        if not parts or parts[0] in stop or parts[0].startswith("ה") and len(parts) == 1:
+        if not parts or bare(parts[0]) in stop or parts[0].startswith("ה") and len(parts) == 1:
             continue
         name = " ".join(parts).strip('"“”')
         s = text.find(name, m.start("n"))

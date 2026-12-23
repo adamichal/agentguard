@@ -338,3 +338,34 @@ def _raw_zip(tmp_path, xml: str) -> Path:
 def test_raw_residues_match_like_the_word_adapter(tmp_path, xml, value, key, hit):
     from engine.adapters.xlsx.adapter import raw_residues
     assert bool(raw_residues(_raw_zip(tmp_path, xml), {key: value})) is hit
+
+
+# ---------------------------------------------------------------- formulas over generalized amounts (#30)
+def test_totals_of_generalized_amounts_become_a_label(tmp_path):
+    """salary_report.xlsx: SUM / AVERAGE / a summary sheet over salaries that became "עד 100 אלף ₪"
+    would show 0 or #DIV/0!. They are replaced by a label; nothing else changes."""
+    from engine.adapters.xlsx.adapter import DERIVED_LABEL
+    from engine.plan.pseudonym_planner import protect_file
+    src = ROOT / "fixtures" / "salary_report.xlsx"
+    res = protect_file(src, tmp_path / "c.xlsx", vault=InMemoryVault(), scope_id="t")["result"]
+    assert res.error is None and res.residue_check_passed
+    wb = openpyxl.load_workbook(res.output_path)
+    assert wb["שכר דצמבר"]["D6"].value == DERIVED_LABEL and wb["שכר דצמבר"]["D7"].value == DERIVED_LABEL
+    assert wb["סיכום"]["B1"].value == DERIVED_LABEL                     # a total of a total, on another sheet
+
+
+def test_formulas_that_do_not_read_a_changed_number_stay(tmp_path):
+    from engine.adapters.xlsx.adapter import DERIVED_LABEL
+    from engine.plan.pseudonym_planner import protect_file
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"], ws["A2"], ws["A3"] = 5, 7, "=A1+A2"
+    ws["B1"], ws["B2"] = 18500, "=B1*2"
+    ws["B1"].number_format = '#,##0 "₪"'
+    ws["C1"], ws["D1"] = "=COUNTA(A:A)", "=SUM(B:B)"
+    src = tmp_path / "m.xlsx"
+    wb.save(src)
+    res = protect_file(src, tmp_path / "c.xlsx", vault=InMemoryVault(), scope_id="t")["result"]
+    out = openpyxl.load_workbook(res.output_path).active
+    assert out["B1"].value != 18500 and out["B2"].value == DERIVED_LABEL and out["D1"].value == DERIVED_LABEL
+    assert out["A3"].value == "=A1+A2" and out["C1"].value == "=COUNTA(A:A)"
