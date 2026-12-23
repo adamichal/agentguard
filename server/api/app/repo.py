@@ -57,6 +57,15 @@ def seed(engine: Engine, *, org_id: str, org_name: str, admin_username: str, adm
             conn.execute(ins(db.employees).values(org_id=org_id, employee_id=emp).on_conflict_do_nothing())
 
 
+def has_dev_admin(engine: Engine, dev_password: str, dev_totp_secret: str) -> bool:
+    """True if a stored manager still has the development password or the development TOTP secret.
+    Settings.check() only looks at the settings; the admin created on a first start in development stays in the
+    database, so production must look at the database too."""
+    with engine.connect() as conn:
+        rows = conn.execute(select(db.admins.c.password_hash, db.admins.c.totp_secret)).all()
+    return any(r.totp_secret == dev_totp_secret or security.verify_password(r.password_hash, dev_password) for r in rows)
+
+
 # ---------------------------------------------------------------- enrollment and devices
 def enroll(engine: Engine, code: str, employee_id: str, hostname: str) -> tuple[str, str] | None:
     """Returns (device_id, device_token), or None when the code or the employee is not accepted.
@@ -154,23 +163,44 @@ def get_policy(engine: Engine, org_id: str) -> Policy:
 
 
 def get_policy_version(engine: Engine, org_id: str) -> int:
-    """Cheap: the version only, so a 304 never loads the policy body."""
     with engine.connect() as conn:
         return conn.execute(select(db.policies.c.policy_version).where(db.policies.c.org_id == org_id)).scalar_one()
 
 
+def get_policy_body(engine: Engine, org_id: str) -> str:
+    """The stored policy as text. One read gives both the ETag and the policy, so they always belong together."""
+    with engine.connect() as conn:
+        return conn.execute(select(db.policies.c.body).where(db.policies.c.org_id == org_id)).scalar_one()
+
+
+def policy_etag(body: str) -> str:
+    """Changes whenever the policy changes. It is a hash of the stored policy, not the bare version number: a database
+    that was recreated and reached the same policy_version with other content must not answer 304 to an agent that
+    holds the old one."""
+    return security.sha256(body)[:16]
+
+
+class PolicyConflict(Exception):
+    """The policy was saved by someone else after the manager loaded it."""
+
+    def __init__(self, current_version: int):
+        super().__init__(f"the policy is now at version {current_version}")
+        self.current_version = current_version
+
+
 def save_policy(engine: Engine, org_id: str, new: Policy) -> Policy:
-    """Saves `new` as the next version. The version and updated_at come from the server, whatever the client sent.
-    Optimistic: the UPDATE only succeeds if nobody saved in between; otherwise read again and retry."""
-    while True:
-        current = get_policy_version(engine, org_id)
-        stored = new.model_copy(update={"policy_version": current + 1, "updated_at": utcnow()})
-        with engine.begin() as conn:
-            done = conn.execute(update(db.policies).where(and_(
-                db.policies.c.org_id == org_id, db.policies.c.policy_version == current,
-            )).values(policy_version=current + 1, body=stored.model_dump_json())).rowcount
-        if done == 1:
-            return stored
+    """Saves `new` as the next version. `new.policy_version` is the version the manager STARTED editing from: the UPDATE
+    only succeeds if that is still the current one, otherwise PolicyConflict (answered 409), so one manager's save can
+    never silently overwrite another's. updated_at comes from the server."""
+    expected = new.policy_version
+    stored = new.model_copy(update={"policy_version": expected + 1, "updated_at": utcnow()})
+    with engine.begin() as conn:
+        done = conn.execute(update(db.policies).where(and_(
+            db.policies.c.org_id == org_id, db.policies.c.policy_version == expected,
+        )).values(policy_version=expected + 1, body=stored.model_dump_json())).rowcount
+    if done != 1:
+        raise PolicyConflict(get_policy_version(engine, org_id))
+    return stored
 
 
 # ---------------------------------------------------------------- events

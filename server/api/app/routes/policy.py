@@ -1,5 +1,6 @@
 """GET /api/v1/policy: the organization's active policy; 304 when the agent already has this version (contract 8)."""
 from fastapi import APIRouter, Depends, Header, Response
+from agentguard_contracts import Policy
 from agentguard_contracts.server_api import PolicyResponse
 
 from .. import repo
@@ -18,9 +19,10 @@ def _same(if_none_match: str | None, etag: str) -> bool:
 @router.get("/api/v1/policy", response_model=PolicyResponse)
 def get_policy(response: Response, if_none_match: str | None = Header(default=None),
                device: Device = Depends(current_device), engine=Depends(get_engine)):
-    version = str(repo.get_policy_version(engine, device.org_id))     # the ETag is the policy_version itself
-    headers = {"ETag": f'"{version}"', "Cache-Control": "private, no-cache"}
-    if _same(if_none_match, version):
+    body = repo.get_policy_body(engine, device.org_id)
+    etag = repo.policy_etag(body)          # a hash of the policy (see repo.policy_etag), so it always matches `body`
+    headers = {"ETag": f'"{etag}"', "Cache-Control": "private, no-cache"}
+    if _same(if_none_match, etag):
         return Response(status_code=304, headers=headers)
     response.headers.update(headers)
-    return repo.get_policy(engine, device.org_id)
+    return Policy.model_validate_json(body)

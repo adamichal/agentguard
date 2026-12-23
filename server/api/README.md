@@ -35,7 +35,7 @@ Health check: `GET /healthz`.
 | route | caller | auth |
 |---|---|---|
 | `POST /api/v1/enroll` | agent installer | the enrollment code |
-| `GET /api/v1/policy` | agent | Bearer device token; `ETag` = `policy_version`, 304 when unchanged |
+| `GET /api/v1/policy` | agent | Bearer device token; `ETag` = a hash of the stored policy (it changes whenever the policy does), 304 when unchanged |
 | `POST /api/v1/events` | agent reporter | Bearer device token; up to 100 events |
 | `POST /api/v1/admin/login`, `/logout` | console | password + TOTP -> session token |
 | `/api/v1/admin/policy` (GET, PUT), `/enroll-codes`, `/employees`, `/devices`, `/events` | console | Bearer session token |

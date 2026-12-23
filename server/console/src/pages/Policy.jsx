@@ -6,6 +6,20 @@ import { ErrorBox, Icon, Loading, Notice, PageHeader, useLoad } from "../ui.jsx"
 // Edits a copy of the policy and sends the whole thing back; fields the screen does not show (sites, amount buckets)
 // travel unchanged. The server sets the new policy_version, and agents pick it up on their next check.
 // view = "policy": mode, settings, categories. view = "dictionary": the organization's terms. Same data, same save.
+// The server checks the same ranges (422) and refuses a save made from an old version (409); the checks here only give the
+// manager the message before the round trip. A number field that is cleared stays "" (not 0) until it is fixed.
+const isNum = (v) => v !== "" && v !== null && Number.isFinite(Number(v));
+function problems(p) {
+  const out = [];
+  if (!isNum(p.mapping_retention_days) || Number(p.mapping_retention_days) < 1) out.push("ימי שמירת מיפוי: לפחות 1");
+  if (!isNum(p.injection_min_confidence) || p.injection_min_confidence < 0 || p.injection_min_confidence > 1) out.push("סף זיהוי הוראה זדונית: מספר בין 0 ל-1");
+  if (!isNum(p.scan_timeout_seconds) || Number(p.scan_timeout_seconds) < 1) out.push("תקרת זמן לסריקה: לפחות שנייה אחת");
+  if (!isNum(p.max_file_mb) || Number(p.max_file_mb) < 1) out.push("גודל קובץ מרבי: לפחות 1 MB");
+  for (const [name, rule] of Object.entries(p.categories)) {
+    if (!isNum(rule.min_confidence) || rule.min_confidence < 0 || rule.min_confidence > 1) out.push(`ביטחון מינימלי (${label(CATEGORIES, name)}): מספר בין 0 ל-1`);
+  }
+  return out;
+}
 export default function Policy({ view = "policy" }) {
   const { data, error, loading, reload } = useLoad(api.getPolicy);
   const [p, setP] = useState(null);
@@ -27,12 +41,18 @@ export default function Policy({ view = "policy" }) {
   const num = (k, parse = Number) => (e) => top(k, e.target.value === "" ? "" : parse(e.target.value));
 
   async function save() {
-    setBusy(true); setSaveError(null); setSaved(null);
+    setSaveError(null); setSaved(null);
+    const found = problems(p);
+    if (found.length) { setSaveError(new Error(found.join(" · "))); return; }
+    setBusy(true);
     try {
       const next = await api.savePolicy({ ...p, dictionary: p.dictionary.filter((t) => t.term.trim()) });
       setP(structuredClone(next));
       setSaved(`גרסה ${next.policy_version} נשמרה. המחשבים המחוברים יקבלו אותה בבדיקה הבאה שלהם.`);
-    } catch (err) { setSaveError(err); } finally { setBusy(false); }
+    } catch (err) {
+      if (err.status === 409) err.message = "המדיניות שונתה על ידי מנהל אחר מאז שנטענה. יש לטעון מחדש ולנסות שוב (השינויים שלך במסך הזה יאבדו).";
+      setSaveError(err);
+    } finally { setBusy(false); }
   }
 
   const dictionary = view === "dictionary";
@@ -101,7 +121,7 @@ export default function Policy({ view = "policy" }) {
                           {Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                         </select>
                       </td>
-                      <td><input type="number" step="0.05" min="0" max="1" className="narrow" value={p.categories[name].min_confidence} onChange={(e) => cat(name, "min_confidence", Number(e.target.value))} /></td>
+                      <td><input type="number" step="0.05" min="0" max="1" className="narrow" value={p.categories[name].min_confidence} onChange={(e) => cat(name, "min_confidence", e.target.value === "" ? "" : Number(e.target.value))} /></td>
                       <td><input type="checkbox" checked={p.block_categories.includes(name)} onChange={() => toggleBlock(name)} /></td>
                     </tr>
                   ))}
@@ -119,7 +139,12 @@ export default function Policy({ view = "policy" }) {
             <div className="card-head"><h2>מונחים</h2><span className="muted small">{p.dictionary.length} מונחים במילון</span></div>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>מונח</th><th>קטגוריה</th><th>פעולה</th><th /></tr></thead>
+                {/* TODO (needs Agam): the per-term "action" column is hidden because the planner ignores it. The planner
+                    (engine/plan/pseudonym_planner.py) uses the action of the term's CATEGORY and never reads DictionaryTerm.action,
+                    so a term set to redact/warn/ignore was still replaced with TERM_001. When the planner uses the term's action,
+                    show the column again: the <th> below and the <td> with the action <select> in each row. Until then every term
+                    keeps the action it has (new terms get "pseudonymize") and is saved unchanged. */}
+                <thead><tr><th>מונח</th><th>קטגוריה</th><th /></tr></thead>
                 <tbody>
                   {p.dictionary.map((t, i) => (
                     <tr key={i}>
@@ -129,15 +154,11 @@ export default function Policy({ view = "policy" }) {
                           {Object.entries(CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                         </select>
                       </td>
-                      <td>
-                        <select value={t.action} onChange={(e) => term(i, "action", e.target.value)}>
-                          {Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                        </select>
-                      </td>
+                      {/* action column hidden: see the TODO above the table head (needs Agam) */}
                       <td><button className="link danger" onClick={() => top("dictionary", p.dictionary.filter((_, j) => j !== i))}>הסרה</button></td>
                     </tr>
                   ))}
-                  {p.dictionary.length === 0 && <tr><td colSpan="4" className="empty-row">עדיין אין מונחים במילון</td></tr>}
+                  {p.dictionary.length === 0 && <tr><td colSpan="3" className="empty-row">עדיין אין מונחים במילון</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -149,6 +170,7 @@ export default function Policy({ view = "policy" }) {
         <button className="primary" disabled={busy} onClick={save}>שמירה ופרסום לסוכנים</button>
         <button className="secondary" disabled={busy} onClick={() => { setSaved(null); setSaveError(null); reload(); }}>ביטול שינויים</button>
         <ErrorBox error={saveError} />
+        {saveError?.status === 409 && <button className="primary" onClick={() => { setSaved(null); setSaveError(null); reload(); }}>טעינה מחדש</button>}
       </div>
     </main>
   );

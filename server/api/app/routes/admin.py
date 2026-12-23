@@ -18,10 +18,42 @@ def get_policy(admin: Admin = Depends(current_admin), engine=Depends(get_engine)
     return repo.get_policy(engine, admin.org_id)
 
 
+def _range_problems(p: Policy) -> list[dict]:
+    """Values the agents cannot work with. The Policy model itself does not limit them (changing it is a contract
+    change), so the server checks here before saving. Same shape as FastAPI's own 422 list, so the console shows it."""
+    problems: list[dict] = []
+
+    def bad(loc: list, msg: str):
+        problems.append({"loc": ["body", *loc], "msg": msg, "type": "value_error"})
+
+    if p.scan_timeout_seconds < 1:
+        bad(["scan_timeout_seconds"], "must be at least 1")
+    if p.max_file_mb < 1:
+        bad(["max_file_mb"], "must be at least 1")
+    if not 0 <= p.injection_min_confidence <= 1:        # written so that NaN fails too
+        bad(["injection_min_confidence"], "must be between 0 and 1")
+    if not p.categories:
+        bad(["categories"], "must not be empty")
+    for name, rule in p.categories.items():
+        if not 0 <= rule.min_confidence <= 1:
+            bad(["categories", getattr(name, "value", str(name)), "min_confidence"], "must be between 0 and 1")
+    if not p.sites:
+        bad(["sites"], "must not be empty")
+    return problems
+
+
 @router.put("/policy", response_model=Policy)
 def put_policy(policy: Policy, admin: Admin = Depends(current_admin), engine=Depends(get_engine)):
-    """policy_version and updated_at in the body are ignored: the server assigns the next version."""
-    return repo.save_policy(engine, admin.org_id, policy)
+    """`policy_version` in the body must be the version the manager loaded (and edited). If someone saved in between: 409,
+    and the console asks the manager to reload. The server assigns the next version and updated_at."""
+    problems = _range_problems(policy)
+    if problems:
+        raise HTTPException(422, detail=problems)
+    try:
+        return repo.save_policy(engine, admin.org_id, policy)
+    except repo.PolicyConflict as e:
+        raise HTTPException(409, f"the policy was changed by someone else (now at version {e.current_version}); "
+                                 f"reload and try again")
 
 
 # ---- enrollment codes

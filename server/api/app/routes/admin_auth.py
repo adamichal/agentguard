@@ -22,11 +22,20 @@ class LoginResponse(BaseModel):
     expires_at: datetime
 
 
+# TODO (before the server goes to the cloud): login is OPEN on purpose for now, so the system tests are not slowed down.
+# Later: 3 wrong attempts, then a lockout (per username and per IP address), and a TOTP code that works only once
+# (remember the last time step used per admin). Real manager registration will replace the admin created from .env.
 @router.post("/login", response_model=LoginResponse)
 def login(body: LoginRequest, request: Request, engine=Depends(get_engine)):
     admin = repo.get_admin(engine, body.username)
-    ok = admin is not None and security.verify_password(admin.password_hash, body.password) \
-        and security.verify_totp(admin.totp_secret, body.totp)
+    if admin is None:
+        security.verify_unknown_user(body.password, body.totp)      # same work as for a known user: no timing leak
+        ok = False
+    else:
+        # both checks always run (no short-circuit), so the time does not say which one was wrong
+        password_ok = security.verify_password(admin.password_hash, body.password)
+        totp_ok = security.verify_totp(admin.totp_secret, body.totp)
+        ok = password_ok and totp_ok
     if not ok:
         raise HTTPException(401, "wrong username, password or code")
     token, expires = repo.create_session(engine, admin.admin_id, admin.org_id, request.app.state.settings.session_hours)
