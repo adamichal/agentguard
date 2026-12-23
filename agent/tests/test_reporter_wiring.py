@@ -7,7 +7,7 @@ import pytest
 
 from agent.pipeline import assembly
 from agent.pipeline.reporter import JsonlReporter
-from agent.tray import GREEN, YELLOW, reporter_auth_failed, status_view
+from agent.tray import GREEN, YELLOW, reporter_issue, status_view
 
 _SRC = str(Path(__file__).resolve().parents[2] / "server" / "reporter")
 sys.path.append(_SRC)                  # only while importing: that folder also has a package called `tests`
@@ -68,18 +68,22 @@ def test_revoked_token_keeps_events_and_the_tray_says_so(tmp_path, identity):
             rep.report(mock_agent.make_event())
             rep.flush(5)
             assert rep.status()["queued"] == 1 and rep.status()["auth_failed"]
-            assert reporter_auth_failed(rep)
+            assert reporter_issue(rep) == "refused"
         finally:
             rep.close(flush_timeout=1)
-    assert status_view("running", None, True, True)[1] == YELLOW
+    assert status_view("running", None, True, "refused") == ("AgentGuard: פעיל, אך השרת דחה את ההתקן (נדרש רישום מחדש)", YELLOW)
     assert status_view("running", None, True, False) == ("AgentGuard: פעיל", GREEN)
 
 
 def test_a_reporter_that_cannot_start_never_stops_the_agent(tmp_path, identity, monkeypatch):
     identity["server_url"] = "https://example.invalid"
     monkeypatch.setattr(assembly, "_import_reporter", lambda: (_ for _ in ()).throw(ImportError("missing")))
-    assert isinstance(assembly.build_reporter(identity, tmp_path), JsonlReporter)
+    rep = assembly.build_reporter(identity, tmp_path)
+    assert isinstance(rep, JsonlReporter)
+    assert reporter_issue(rep) == "local"            # the tray says events are not reaching the server
+    assert status_view("running", None, True, "local")[1] == YELLOW
 
 
 def test_jsonl_reporter_has_no_status_and_the_tray_ignores_it(tmp_path):
-    assert reporter_auth_failed(JsonlReporter(tmp_path / "e.jsonl")) is False
+    assert reporter_issue(JsonlReporter(tmp_path / "e.jsonl")) is None
+

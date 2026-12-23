@@ -77,7 +77,9 @@ def build_reporter(ident: dict, data_dir: Path, protector=None):
                                                                      "enroll again (python -m agent enroll)"))
     except Exception as e:                      # noqa: BLE001 - never stop the agent because of the reporter; type only, no content
         log.error("event reporter unavailable (%s): events are kept in a local file", type(e).__name__)
-        return JsonlReporter(data_dir / "events.jsonl")
+        local = JsonlReporter(data_dir / "events.jsonl")
+        local.degraded = True                   # the tray tells the employee that events are not reaching the server
+        return local
 
 
 def build_service(use_mock: bool = False, headless: bool = False) -> AgentService:
