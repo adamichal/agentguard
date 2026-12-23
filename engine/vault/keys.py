@@ -27,12 +27,22 @@ class VaultKeyError(Exception):
 
 
 def _write_new(path: Path, blob: bytes) -> None:
+    """Create `path` with `blob`, complete or not at all. If another process created it first,
+    keep theirs: replacing a key that already sealed values would lose them for good."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as f:
-        f.write(blob)
-    os.replace(tmp, path)
+    tmp = path.with_name(f"{path.name}.{secrets.token_hex(8)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(blob)
+        if sys.platform == "win32":
+            os.rename(tmp, path)          # on Windows this fails if path exists
+        else:
+            os.link(tmp, path)            # so does this elsewhere; rename would overwrite
+    except FileExistsError:
+        pass
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 class PlainFileKeyStore:
@@ -42,13 +52,11 @@ class PlainFileKeyStore:
         self.path = Path(path)
 
     def load_or_create(self) -> bytes:
-        if self.path.exists():
-            key = self.path.read_bytes()
-            if len(key) != KEY_BYTES:
-                raise VaultKeyError(f"{self.path} is not a vault key")
-            return key
-        key = secrets.token_bytes(KEY_BYTES)
-        _write_new(self.path, key)
+        if not self.path.exists():
+            _write_new(self.path, secrets.token_bytes(KEY_BYTES))
+        key = self.path.read_bytes()      # always the stored one: another process may have won
+        if len(key) != KEY_BYTES:
+            raise VaultKeyError(f"{self.path} is not a vault key")
         return key
 
 
@@ -61,16 +69,14 @@ class DpapiKeyStore:
         self.path = Path(path)
 
     def load_or_create(self) -> bytes:
-        if self.path.exists():
-            try:
-                key = dpapi_unprotect(self.path.read_bytes())
-            except OSError as e:
-                raise VaultKeyError(f"cannot unprotect {self.path}: {e}") from e
-            if len(key) != KEY_BYTES:
-                raise VaultKeyError(f"{self.path} is not a vault key")
-            return key
-        key = secrets.token_bytes(KEY_BYTES)
-        _write_new(self.path, dpapi_protect(key))
+        if not self.path.exists():
+            _write_new(self.path, dpapi_protect(secrets.token_bytes(KEY_BYTES)))
+        try:                              # always the stored one: another process may have won
+            key = dpapi_unprotect(self.path.read_bytes())
+        except OSError as e:
+            raise VaultKeyError(f"cannot unprotect {self.path}: {e}") from e
+        if len(key) != KEY_BYTES:
+            raise VaultKeyError(f"{self.path} is not a vault key")
         return key
 
 

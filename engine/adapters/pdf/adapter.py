@@ -31,11 +31,12 @@ class PdfOpenError(Exception):
 
 
 def open_pdf(path: Path) -> pymupdf.Document:
+    """Error messages name the exception only: its text may hold the file path (a client's name)."""
     try:
         doc = pymupdf.open(str(path), filetype="pdf")
     except Exception as e:  # pymupdf raises FileDataError / RuntimeError subclasses
         code = "bad_request" if not Path(path).is_file() else "corrupt_file"
-        raise PdfOpenError(ErrorInfo(code=code, message=f"cannot open PDF: {e}")) from e
+        raise PdfOpenError(ErrorInfo(code=code, message=f"cannot open PDF ({type(e).__name__})")) from e
     if doc.needs_pass:
         doc.close()
         raise PdfOpenError(ErrorInfo(code="encrypted_file", message="password-protected PDF"))

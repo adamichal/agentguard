@@ -38,7 +38,20 @@ _DIGITS_ONLY = {Category.NATIONAL_ID, Category.CREDIT_CARD, Category.PHONE, Cate
 
 # Our own boundaries instead of \b: in Python a Hebrew letter is a word character, so
 # r"\bPERSON_001" would NOT match inside "לPERSON_001".
-_RESTORE_RE = re.compile(rf"(?<![A-Za-z0-9])({TOKEN_REGEX})(?![0-9])")
+# An AI answer may also escape the underscore (Markdown: PERSON\_001) or change the letter case.
+_RESTORE_RE = re.compile(rf"(?<![A-Za-z0-9])({TOKEN_REGEX.replace('_', r'\\?_')})(?![0-9])", re.IGNORECASE)
+
+
+def _canonical(m: re.Match[str]) -> str | None:
+    """The token as the vault stores it. None for code such as user_id_001: not ours."""
+    tok = m.group(1).replace("\\", "")
+    if tok != tok.upper() and m.string[max(0, m.start() - 1):m.start()] == "_":
+        return None
+    return tok.upper()
+
+
+def tokens_in(text: str) -> set[str]:
+    return {tok for m in _RESTORE_RE.finditer(text) if (tok := _canonical(m))}
 
 
 def restore_text(text: str, lookup) -> RestoreResult:
@@ -48,12 +61,13 @@ def restore_text(text: str, lookup) -> RestoreResult:
 
     def sub(m: re.Match[str]) -> str:
         nonlocal replaced
-        tok = m.group(1)
-        original = lookup(tok)
+        tok = _canonical(m)
+        original = lookup(tok) if tok else None
         if original is None:
-            if tok not in unknown:
+            # report only what is spelled like our tokens; lower case is probably ordinary text
+            if tok and tok in m.group(0).replace("\\", "") and tok not in unknown:
                 unknown.append(tok)
-            return tok
+            return m.group(0)
         replaced += 1
         return original
 

@@ -228,3 +228,11 @@ def test_switched_off_layer_makes_coverage_partial(tmp_path, adapter):
         d = pymupdf.open()
         d.new_page().insert_text((72, 72), "ID 123456782", oc=d.add_ocg("layer", on=on))
         assert adapter.extract(save(d, tmp_path / f"{on}.pdf"), "f").coverage.status == status
+
+
+def test_error_messages_do_not_contain_the_file_path(tmp_path, adapter):
+    bad = tmp_path / "דנה לוי.pdf"
+    for content in (None, b"not a pdf"):
+        if content:
+            bad.write_bytes(content)
+        assert "דנה" not in adapter.extract(bad, "f").error.message
