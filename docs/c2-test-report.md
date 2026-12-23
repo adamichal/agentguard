@@ -2,7 +2,7 @@
 
 We ran 17 files of the kind C2 works with (contractor contracts, delay claims, engineering opinions, price tables) through the engine: detector, planner, adapters and vault.
 
-- **On `main` after PRs #27, #28 and #29, all 17 files get a clean copy.** In the 14 files in the repository, the only expected value still visible is the place name `תחנת הגפן`. PR #31 (open) fixes it.
+- **On `main` after PRs #27, #28 and #29, all 17 files get a clean copy.** In the 14 files in the repository, the only expected value still visible is the place name `תחנת הגפן`. PR #31, merged after that run, fixes it.
 - Who ran what: Agam ran 16 of the files on Windows on `main` after #29. The last one, ruling 35450-03-20, passed in our Linux run just before #29's final commit.
 - Default policy, rules only (DictaBERT is off by default), calling the engine directly. **The files have not been run through the installed Windows app yet.**
 - The files and a script that runs them are in [c2-corpus](c2-corpus/README.md). The court rulings are links only.
@@ -40,7 +40,7 @@ The court rulings name real people. They were used for local testing only. Their
 ## Open gaps
 
 **Agam, detector**
-- `תחנת הגפן` and most false project names: fixed in PR #31, which is not merged yet.
+- `תחנת הגפן` and most false project names: fixed in PR #31, which is merged.
 - A first name alone, with no surname, is not found. After the demo.
 - In Excel, a word from the organization dictionary inside other text. After the demo.
 
