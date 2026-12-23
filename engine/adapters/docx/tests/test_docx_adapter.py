@@ -6,6 +6,8 @@ from pathlib import Path
 
 import docx
 import pytest
+from docx.opc.packuri import PackURI
+from docx.opc.part import Part
 
 from agentguard_contracts import EditOp, EditPlan, ExtractResult
 from engine.adapters.docx import DocxAdapter
@@ -230,3 +232,55 @@ def test_apply_refuses_a_file_that_changed_since_extract(basic, adapter, tmp_pat
     other = save(docx.Document(), tmp_path / "other.docx")
     res = adapter.apply(other, ex, EditPlan(file_id="f1", ops=[]), tmp_path / "c.docx")
     assert res.error.code == "bad_request" and not res.residue_check_passed
+
+
+def test_title_property_equal_to_the_heading_does_not_block_the_file(tmp_path, adapter):
+    d = docx.Document()
+    d.core_properties.title = "הסכם שכירות"
+    d.add_heading("הסכם שכירות")
+    path = save(d, tmp_path / "t.docx")
+    res = adapter.apply(path, adapter.extract(path, "f"), EditPlan(file_id="f", ops=[]), tmp_path / "c.docx")
+    assert res.residue_check_passed and not res.residues
+    out = docx.Document(res.output_path)
+    assert out.core_properties.title == "" and "הסכם שכירות" in [p.text for p in out.paragraphs]
+
+
+# ---------------------------------------------------------------- text we do not read -> partial
+_M = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"'
+_CP = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"
+_VT = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"
+_CHART = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+
+
+@pytest.mark.parametrize("inner", [
+    f"<m:oMath {_M}><m:r><m:t>דנה לוי</m:t></m:r></m:oMath>",
+    f'<w:ins w:id="1" w:author="דנה לוי">{run_xml("נוסף")}</w:ins>',
+    f'<w:sdt><w:sdtPr><w:alias w:val="דנה לוי"/></w:sdtPr><w:sdtContent>{run_xml("שדה")}</w:sdtContent></w:sdt>',
+], ids=["equation", "tracked_change_author", "content_control_name"])
+def test_unread_text_in_the_body_makes_coverage_partial(tmp_path, adapter, inner):
+    d = docx.Document()
+    add_raw_paragraph(d, inner)
+    assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "partial"
+
+
+@pytest.mark.parametrize("name,ctype,rel,xml", [
+    ("charts/chart1.xml", "application/vnd.openxmlformats-officedocument.drawingml.chart+xml", "chart",
+     f'<c:chartSpace xmlns:c="{_CHART}"><c:v>דנה לוי</c:v></c:chartSpace>'),
+    ("custom.xml", "application/vnd.openxmlformats-officedocument.custom-properties+xml", "custom-properties",
+     f'<Properties xmlns="{_CP}" xmlns:vt="{_VT}"><property name="Client"><vt:lpwstr>דנה לוי</vt:lpwstr>'
+     '</property></Properties>'),
+    ("item9.xml", "application/xml", "customXml", '<client name="דנה לוי"/>'),
+    ("part.bin", "application/vnd.example.unknown", "whatever", "not xml"),
+], ids=["chart", "custom_properties", "custom_xml", "unknown_part"])
+def test_unread_parts_make_coverage_partial(tmp_path, adapter, name, ctype, rel, xml):
+    d = docx.Document()
+    part = Part(PackURI(f"/word/{name}"), ctype, xml.encode("utf-8"), d.part.package)
+    d.part.relate_to(part, _REL + rel)
+    assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "partial"
+
+
+def test_plain_document_is_still_fully_covered(tmp_path, adapter):
+    d = docx.Document()
+    d.add_paragraph("שלום")
+    assert adapter.extract(save(d, tmp_path / "x.docx"), "f").coverage.status == "full"

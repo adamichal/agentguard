@@ -2,7 +2,7 @@
 pydantic>=2.6
 pytest>=8
 python-docx>=1.2
-pymupdf>=1.24   # AGPL: fine for the course, check before a customer pilot
+pymupdf>=1.24,<2   # 2.x moves the text after a redaction onto the replacement; AGPL: fine for the course, check before a customer pilot
 cryptography>=42   # encrypted vault (AES-GCM, HKDF)
 openpyxl>=3.1   # xlsx adapter (Agam)
 # optional, only for the restore window: pywebview>=5

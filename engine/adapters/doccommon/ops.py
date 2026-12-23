@@ -84,12 +84,21 @@ def removed_values(extract: ExtractResult, plan: EditPlan, applied: list[EditOp]
     """op_id -> original text that must NOT survive in the clean copy (residue check input).
 
     Values of hidden segments that were stripped are reported under the key 'hidden:<segment_id>'.
+    A hidden value that the clean copy also shows as visible text (a title property equal to the
+    heading, a bookmark, a comment that quotes one word) is left out: it is there on purpose, and
+    counting it as a residue would block a valid file.
     """
     by_id = {s.segment_id: s for s in extract.segments}
     vals = {op.op_id: by_id[op.segment_id].text[op.start:op.end] for op in applied}
     if plan.strip_hidden:
+        by_seg: dict[str, list[EditOp]] = {}
+        for op in applied:
+            by_seg.setdefault(op.segment_id, []).append(op)
+        # visible text as it should look after the edits, so a value the plan replaced still counts
+        kept = [_norm(apply_to_text(s.text, by_seg.get(s.segment_id, [])))
+                for s in extract.segments if not s.hidden]
         for s in extract.segments:
-            if s.hidden and s.text.strip():
+            if s.hidden and s.text.strip() and not any(_norm(s.text) in text for text in kept):
                 vals[f"hidden:{s.segment_id}"] = s.text
     return vals
 
