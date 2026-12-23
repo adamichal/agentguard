@@ -15,12 +15,29 @@ from agent.pipeline.procs import module_cmd, module_cwd
 GREEN, YELLOW, RED = (46, 160, 67), (210, 153, 34), (207, 34, 46)
 
 
-def status_view(capture_status: str, progress: tuple[int, int] | None, capture_enabled: bool = True) -> tuple[str, tuple]:
+def reporter_issue(reporter) -> str | None:
+    """What the employee should be told about event delivery: "refused" (the server refused this device's token),
+    "local" (enrolled, but the reporter could not start, so events stay in a local file) or None. Events are never lost."""
+    if getattr(reporter, "degraded", False):
+        return "local"
+    status = getattr(reporter, "status", None)
+    try:
+        return "refused" if status and status().get("auth_failed") else None
+    except Exception:  # noqa: BLE001 - the tray must never fail because of the reporter
+        return None
+
+
+def status_view(capture_status: str, progress: tuple[int, int] | None, capture_enabled: bool = True,
+                reporter_problem: str | None = None) -> tuple[str, tuple]:
     """(text, colour). Down capture is RED: the employee must see that desktop protection is off."""
     if capture_enabled and capture_status != "running":
         return "AgentGuard: הגנת שולחן העבודה כבויה (מתחבר מחדש)", RED
     if progress:
         return f"AgentGuard: סורק {progress[0]} מתוך {progress[1]}", YELLOW
+    if reporter_problem == "refused":
+        return "AgentGuard: פעיל, אך השרת דחה את ההתקן (נדרש רישום מחדש)", YELLOW
+    if reporter_problem == "local":
+        return "AgentGuard: פעיל, אך האירועים לא נשלחים לשרת (נשמרים במחשב)", YELLOW
     return "AgentGuard: פעיל", GREEN
 
 
