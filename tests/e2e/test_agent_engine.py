@@ -195,6 +195,12 @@ def test_restore_with_a_chat_id_that_knows_none_of_the_tokens_falls_back_to_the_
     assert VALID_ID in text and n == 1
 
 
+def test_an_old_chat_that_knows_none_of_the_tokens_does_not_get_another_chats_values(home, svc):
+    """Edge case 7: the chat's mappings expired (or it never had them); another OLD chat has ID_001. No fallback."""
+    svc.scan_for_nm("chatgpt", f"ת\"ז {VALID_ID}", [], conversation_id="other-old-chat")
+    assert svc.restore("ID_001", "chatgpt", "expired-chat") == ("ID_001", 0)
+
+
 def test_a_chat_that_knows_its_tokens_is_not_mixed_with_another_chat(home, svc):
     svc.scan_for_nm("claude", f"ת\"ז {VALID_ID}", [], conversation_id="c1")
     svc.scan_for_nm("claude", "ת\"ז 000000018", [], conversation_id="c2")      # ID_001 in c2 too

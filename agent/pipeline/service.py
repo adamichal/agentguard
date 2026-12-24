@@ -137,6 +137,9 @@ class AgentService:
         # decided 20.12 on Michal's advice; a later conversation re-scans the original anyway). The vault keeps the token
         # mappings longer (mapping_retention_days). Originals and scan copies are still deleted at once.
         self.clean_dir = Path(clean_dir) if clean_dir else self.work_dir.parent / "clean"
+        # Temporary ids of new chats ("new:<uuid>") seen by this agent, newest last, per app: the only scopes a restore
+        # may fall back to when the chat's own id knows none of the tokens (see restore()).
+        self._new_chats: dict[str, list[str]] = {}
 
     def _set_progress(self, done: int, total: int) -> None:
         self.progress = None if done >= total else (done, total)
@@ -263,6 +266,11 @@ class AgentService:
         policy = self.policies.current()
         conversation_id = conversation_for(app, conversation_id)
         self._rebind_conversation(policy, app, previous_conversation_id, conversation_id)
+        if conversation_id and conversation_id.startswith("new:"):
+            seen = self._new_chats.setdefault(app, [])
+            if conversation_id not in seen:
+                seen.append(conversation_id)
+                del seen[:-20]
         job_id = str(uuid.uuid4())
         job_dir = self.work_dir / job_id
         try:
@@ -323,13 +331,19 @@ class AgentService:
                 res = vault.restore(text, DEVICE_SCOPE)
             elif mode == "conversation" and conversation_id and app:
                 res = vault.restore(text, conversation_scope(app, conversation_id))
-                auto = getattr(vault, "restore_auto", None)
-                if res.replaced == 0 and auto is not None:
+                if res.replaced == 0:
                     # The chat id the page shows can differ from the one the tokens were stored under: a new chat
                     # keeps its tokens under "new:<uuid>" until the second message, and that id is lost if the
-                    # page is reloaded first. Nothing was restored, so fall back to the scope that knows the tokens.
-                    # Only on 0: a chat that knows some of the tokens is never mixed with another chat.
-                    res = auto(text)[0]
+                    # page is reloaded first. Nothing was restored, so try this app's new chats, newest first.
+                    # Only those: an old chat whose tokens expired must not get another chat's values (edge case 7),
+                    # and a chat that knows some of the tokens is never mixed with another chat.
+                    for tmp in reversed(self._new_chats.get(app, [])):
+                        if tmp == conversation_id:
+                            continue
+                        alt = vault.restore(text, conversation_scope(app, tmp))
+                        if alt.replaced:
+                            res = alt
+                            break
             else:
                 auto = getattr(vault, "restore_auto", None)          # job scope or unknown chat: pick by the tokens
                 if auto is None:
