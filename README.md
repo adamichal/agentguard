@@ -18,7 +18,7 @@ The script installs everything, starts the server, the management console and th
 
 **One manual step:** load the extension in Chrome (Chrome does not allow a script to do it). Open `chrome://extensions`, turn on *Developer mode*, choose *Load unpacked* and select the `extension` folder.
 
-Then open the console at http://localhost:5173 (development login: `admin` / `admin-dev-password`, plus a 6-digit code from an authenticator app; the secret is in [SETUP.md](SETUP.md)). Stop everything with `.\start.ps1 -Stop`. More detail: [Running it](#running-it) and [SETUP.md](SETUP.md) (Hebrew).
+Then open the console at http://localhost:5173 (development login: `admin` / `admin-dev-password`, plus a 6-digit code from an authenticator app; the secret is in [SETUP.md](SETUP.md)). Stop everything with `.\start.ps1 -Stop`. More detail: [Running it](#running-it) and [SETUP.md](SETUP.md).
 
 ## Example
 
@@ -123,7 +123,7 @@ Requires **Python 3.12 or later** (3.11 does not work), Node.js and Chrome, on W
 powershell -ExecutionPolicy Bypass -File .\start.ps1
 ```
 
-It installs everything, starts the server, the console and the agent, connects the agent to the server and registers the extension. Loading the extension in Chrome is the one manual step. Stop with `.\start.ps1 -Stop`. Step-by-step instructions (in Hebrew): [SETUP.md](SETUP.md).
+It installs everything, starts the server, the console and the agent, connects the agent to the server and registers the extension. Loading the extension in Chrome is the one manual step. Stop with `.\start.ps1 -Stop`. Everything you need, step by step (including the Claude and ChatGPT desktop apps): [SETUP.md](SETUP.md).
 
 **The engine alone**, on a message or a sample file (after `pip install -r requirements.txt` and `pip install -e contracts`):
 
