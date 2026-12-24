@@ -169,18 +169,6 @@
       "severity": "high",
       "detector": "regex",
       "explanation_he": "מספר כרטיס אשראי"
-    },
-    {
-      "finding_id": "f1:10:f14",
-      "segment_id": "f1:10",
-      "start": 0,
-      "end": 11,
-      "text": "python-docx",
-      "category": "HIDDEN_CONTENT",
-      "confidence": 0.7,
-      "severity": "low",
-      "detector": "hidden",
-      "explanation_he": "מאפייני קובץ (מטא-דאטה)"
     }
   ],
   "plan": {

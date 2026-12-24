@@ -112,6 +112,12 @@ def docx_text(path: Path) -> str:
     return "\n".join(s.text for s in ex.segments)
 
 
+def visible_docx_text(path: Path) -> str:
+    ex = DocxAdapter().extract(path, "chk")
+    assert ex.error is None
+    return "\n".join(s.text for s in ex.segments if not s.hidden)
+
+
 def pdf_text(path: Path) -> str:
     ex = PdfAdapter().extract(path, "chk")
     assert ex.error is None
@@ -246,7 +252,8 @@ def test_clean_document_needs_no_window(home):
     outcome = svc.scan_for_nm("claude", None, [in_file("clean_memo.docx")], conversation_id="c1")
     assert outcome.decision == "release" and len(outcome.files) == 1
     if worker.calls == 0:                               # nothing found: released without asking
-        assert docx_text(write_out(home, outcome.files[0])) == docx_text(FIX / "clean_memo.docx")
+        # visible text untouched; the clean copy may drop file properties that only name the program (24.12)
+        assert visible_docx_text(write_out(home, outcome.files[0])) == visible_docx_text(FIX / "clean_memo.docx")
 
 
 def test_corrupt_word_file_is_never_released(home, svc):

@@ -114,9 +114,19 @@ def _sentences(text: str) -> list[tuple[int, int]]:
     return [(s, e) for s, e in out if e > s]
 
 
+# File properties that only name the program that wrote the file, not a person or a company: not worth a finding
+# (every generated file has one, and it opened the approval window for files with nothing in them, edge cases 24.12).
+_GENERATOR = re.compile(r"(?:generated\s+by\s+)?(?:python-docx|openpyxl|xlsxwriter|pymupdf|reportlab|libreoffice|"
+                        r"openoffice|microsoft(?:\s+office)?(?:\s+(?:word|excel|powerpoint|user))?|google\s+docs|"
+                        r"wps\s+office|apache\s+poi|pages|numbers)(?:[\s/.\d-]*)", re.I)
+
+
 def find_hidden(seg: Segment) -> list[RawHit]:
-    """Every hidden segment is reported once, whole. Comments and metadata are lower risk."""
+    """Every hidden segment is reported once, whole. Comments and metadata are lower risk. A metadata value that is
+    only a program name (python-docx, Microsoft Office Word ...) is not reported; a person or a company still is."""
     if not seg.hidden or not seg.text.strip():
+        return []
+    if seg.hidden_reason == "metadata" and _GENERATOR.fullmatch(seg.text.strip()):
         return []
     s, e = 0, len(seg.text)
     while s < e and seg.text[s].isspace():
