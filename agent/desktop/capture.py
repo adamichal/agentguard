@@ -33,6 +33,7 @@ WINDOW_CLASS = "Chrome_WidgetWin_1"
 MAX_BOX_CHARS = 20000            # more than this is probably "the whole page", not the chat box
 SCAN_WAIT_SECONDS = 15 * 60      # employee review time + scan time
 VK_RETURN, VK_V = 0x0D, 0x56
+HOTKEY_VK = {"a": 0x41, "c": 0x43, "v": 0x56}      # layout-independent: the same physical keys in English and Hebrew
 WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP = 0x100, 0x101, 0x104, 0x105
 LLKHF_INJECTED = 0x10
 # Test-only: injected keys are ignored (our own re-sent Enter must not loop). For automated live tests the capture accepts
@@ -94,8 +95,11 @@ class PynputKeys:
         self.kb = keyboard.Controller()
 
     def hotkey(self, key: str) -> None:
+        # Press the physical key by its virtual-key code. Sending the letter ("a") goes through the active keyboard
+        # layout: with a Hebrew layout there is no Latin "a", pynput falls back to a Unicode character, Ctrl+A / Ctrl+C
+        # never happen, the box looks empty and the message would be let through unscanned.
         with self.kb.pressed(keyboard.Key.ctrl):
-            self.kb.tap(key)
+            self.kb.tap(keyboard.KeyCode.from_vk(HOTKEY_VK[key]))
 
     def tap_enter(self) -> None:
         self.kb.tap(keyboard.Key.enter)
