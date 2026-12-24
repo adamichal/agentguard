@@ -543,7 +543,7 @@ const tried = new WeakMap();      // text node -> the text we last sent for it
 // Editable text is never touched (the message box, an editable draft inside an answer): the site saves what changes there,
 // so the original values would leave the machine. There the employee uses the restore window.
 const EDITABLE = "[contenteditable]:not([contenteditable='false']), textarea, input";
-const USER_MESSAGE = "[data-message-author-role='user'], [data-testid='user-message'], user-query";
+const USER_MESSAGE = "[data-message-author-role='user'], [data-message-role='user'], [data-testid='user-message'], user-query";
 const sentLines = new Set();      // lines of the messages we sent: they stay as they were sent, also when only the fallback works
 
 function rememberSent(text) {

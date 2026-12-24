@@ -18,7 +18,7 @@ globalThis.AG_SITES = [
     box: "form[data-chatgpt-composer] [contenteditable='true'], textarea[data-mobile-composer-prompt]",
     send: "form[data-chatgpt-composer] button[type='submit'], button[data-composer-submit]",
     resend: "form",
-    answer: "[data-message-author-role='assistant']",
+    answer: "[data-message-author-role='assistant'], [data-message-role='assistant']",   // the second: ChatGPT page, 24.12
     conversation: /\/(?:c|uc)\/([\w-]+)/,        // /c/<id>, /uc/<id>, also /g/<gpt>/c/<id>
     checked: "2026-12-13",
   },

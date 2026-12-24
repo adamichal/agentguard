@@ -62,5 +62,6 @@ def test_first_answer_of_a_new_chat_is_restored_with_the_temporary_id(tmp_path):
     out = []
     session = NmSession(svc, out.append, heartbeat_seconds=5)
     send(session, out, "1", f"id {VALID_ID}", "new:5f0c")
-    assert svc.restore("ID_001", "claude", "c-123") == ("ID_001", 0)          # the real id knows nothing yet
+    # the real id knows nothing yet; the agent then picks the chat by the tokens (live ChatGPT run, 24.12)
+    assert svc.restore("ID_001", "claude", "c-123") == (VALID_ID, 1)
     assert svc.restore("ID_001", "claude", "new:5f0c") == (VALID_ID, 1)

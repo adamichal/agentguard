@@ -299,6 +299,13 @@ class AgentService:
                 res = vault.restore(text, DEVICE_SCOPE)
             elif mode == "conversation" and conversation_id and app:
                 res = vault.restore(text, conversation_scope(app, conversation_id))
+                auto = getattr(vault, "restore_auto", None)
+                if res.replaced == 0 and auto is not None:
+                    # The chat id the page shows can differ from the one the tokens were stored under: a new chat
+                    # keeps its tokens under "new:<uuid>" until the second message, and that id is lost if the
+                    # page is reloaded first. Nothing was restored, so fall back to the scope that knows the tokens.
+                    # Only on 0: a chat that knows some of the tokens is never mixed with another chat.
+                    res = auto(text)[0]
             else:
                 auto = getattr(vault, "restore_auto", None)          # job scope or unknown chat: pick by the tokens
                 if auto is None:

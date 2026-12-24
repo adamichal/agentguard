@@ -186,6 +186,22 @@ def test_restore_window_path_without_conversation_id(home, svc):
     assert VALID_ID in text and n == 1
 
 
+def test_restore_with_a_chat_id_that_knows_none_of_the_tokens_falls_back_to_the_tokens(home, svc):
+    """A new chat keeps its tokens under "new:<uuid>" until the second message; the page already shows the real id
+    (or was reloaded and lost the temporary one). The answer must still be restored (live ChatGPT run, 24.12)."""
+    a = svc.scan_for_nm("chatgpt", f"ת\"ז {VALID_ID}", [], conversation_id="new:5f0e")
+    token = re.search(r"ID_\d{3}", a.text).group(0)
+    text, n = svc.restore(f"ת\"ז: {token}", "chatgpt", "6b2cc6d0-real-id")
+    assert VALID_ID in text and n == 1
+
+
+def test_a_chat_that_knows_its_tokens_is_not_mixed_with_another_chat(home, svc):
+    svc.scan_for_nm("claude", f"ת\"ז {VALID_ID}", [], conversation_id="c1")
+    svc.scan_for_nm("claude", "ת\"ז 000000018", [], conversation_id="c2")      # ID_001 in c2 too
+    text, n = svc.restore("ID_001 ID_002", "claude", "c2")                     # c2 knows ID_001 only
+    assert text.startswith("000000018") and n == 1                             # no fallback to c1 for ID_002
+
+
 def test_mapping_survives_an_agent_restart(home):
     svc1, _ = make_service(home)
     a = svc1.scan_for_nm("claude", f"ת\"ז {VALID_ID}", [], conversation_id="c1")
