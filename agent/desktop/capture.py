@@ -109,6 +109,11 @@ class PynputKeys:
             self.kb.tap(keyboard.Key.end)
 
 
+def _squash(text: str) -> str:
+    """Compare boxes without the whitespace an app may add or drop (a trailing newline, nbsp)."""
+    return " ".join(text.replace("\u00a0", " ").split())
+
+
 class Flows:
     """What happens after the hook has held a key. Pure logic over injected pieces, so it is unit-tested."""
 
@@ -167,8 +172,19 @@ class Flows:
             new = reply.get("text") or ""
             if new != text:
                 self.clip.set_text(new)
+                # The approval window took the focus, so the Ctrl+A from before the scan is usually gone: without
+                # selecting again, Ctrl+V adds the clean text NEXT TO the original and both are sent (live run 24.12).
+                self.keys.hotkey("a")
+                self.sleep(0.05)
                 self.keys.hotkey("v")
                 self.sleep(0.2)
+                after = self._read_box()
+                if after is None or _squash(after) != _squash(new):
+                    # the box does not hold exactly the clean text (the original may still be there): never send it
+                    self.keys.collapse_selection()
+                    self._unresolved(app, "text", False)
+                    return "withheld"
+                self.keys.collapse_selection()
                 self.keys.tap_enter()
                 return "sent_clean"
             self.keys.tap_enter()

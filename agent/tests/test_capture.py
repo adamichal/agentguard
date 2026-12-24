@@ -89,6 +89,61 @@ def test_enter_changed_text_is_replaced_before_enter():
     assert clip.text == "user clip"
 
 
+class LostSelectionKeys(FakeKeys):
+    """The real apps: once the approval window has taken the focus the selection is gone, and Ctrl+V without a new
+    Ctrl+A adds the clipboard next to what is in the box."""
+    def __init__(self, clip, box, never_replaces=False):
+        super().__init__(clip, box)
+        self.selected, self.never_replaces = False, never_replaces
+
+    def hotkey(self, key):
+        self.log.append(key)
+        if key == "a":
+            self.selected = True
+        elif key == "c" and self.box:
+            self.clip.text = self.box
+        elif key == "v":
+            if self.selected and not self.never_replaces:
+                self.box = self.clip.text
+            else:
+                self.box = self.box + self.clip.text
+            self.selected = False
+
+    def collapse_selection(self):
+        self.log.append("collapse")
+        self.selected = False
+
+
+class FocusStealingAgent(FakeAgent):
+    def __init__(self, keys_ref, replies):
+        super().__init__(replies)
+        self.keys_ref = keys_ref
+
+    def call(self, message, wait=True):
+        self.keys_ref[0].selected = False          # the approval window was in front
+        return super().call(message, wait)
+
+
+def _lost_selection_flows(box, reply_text, never_replaces=False):
+    clip = FakeClip("user clip")
+    keys = LostSelectionKeys(clip, box, never_replaces)
+    agent = FocusStealingAgent([keys], [release(reply_text)])
+    return Flows(agent, keys, clip, ask=lambda w, y: False, sleep=lambda s: None), keys, clip, agent
+
+
+def test_after_the_approval_window_the_clean_text_replaces_the_box_instead_of_being_added_to_it():
+    f, keys, clip, _ = _lost_selection_flows(f"ת\"ז {VALID_ID}", "ת\"ז ID_001")
+    assert f.on_enter("claude_desktop") == "sent_clean"
+    assert keys.sent == ["ת\"ז ID_001"] and VALID_ID not in keys.sent[0]
+    assert clip.text == "user clip"
+
+
+def test_a_box_that_still_holds_the_original_after_the_paste_is_never_sent():
+    f, keys, _, agent = _lost_selection_flows(f"ת\"ז {VALID_ID}", "ת\"ז ID_001", never_replaces=True)
+    assert f.on_enter("claude_desktop") == "withheld" and keys.sent == []
+    assert [m for m in agent.calls if m["type"] == "desktop_unresolved"][0]["sent"] is False
+
+
 def test_cancel_sends_nothing_and_collapses_selection():
     f, keys, _ = flows(VALID_ID, FakeAgent([{"type": "desktop_scan_response", "decision": "cancel", "job_id": "j"}]))
     assert f.on_enter("claude_desktop") == "cancelled"

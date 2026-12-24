@@ -83,6 +83,35 @@ def test_original_is_warning_ignored(tmp_path, engine):
     assert (e.event_type, e.risk_still_present, e.employee_response) == ("warning_ignored", True, "sent_original")
 
 
+def _edit_first_op(enabled=True, replacement=None):
+    from agentguard_contracts import OpOverride
+
+    def pick(job, scan):
+        it = scan.items[0]
+        return WorkerDecision(job_id=job.job_id, action="approve", decided_at=datetime.now(timezone.utc),
+                              items=[ItemDecision(item_id=it.item_id, action="clean", overrides=[
+                                  OpOverride(op_id=it.plan.ops[0].op_id, enabled=enabled, replacement=replacement)])])
+    return pick
+
+
+@pytest.mark.parametrize("enabled, replacement, etype, still", [
+    (True, "הלקוח", "risk_remediated", False),          # another word: nothing real left (edge case 12, 24.12)
+    (False, None, "warning_ignored", True),             # replacement switched off: the real value was sent
+])
+def test_an_edit_is_a_risk_only_if_a_real_value_can_leave(tmp_path, engine, enabled, replacement, etype, still):
+    svc, rep = make_service(tmp_path, engine, Scripted(_edit_first_op(enabled, replacement)))
+    svc.handle(req(f"ת\"ז {VALID_ID}"))
+    e = rep.events[0]
+    assert (e.event_type, e.risk_still_present, e.employee_response) == (etype, still, "edited")
+
+
+def test_typing_the_original_back_into_a_replacement_sends_nothing(tmp_path, engine):
+    svc, rep = make_service(tmp_path, engine, Scripted(_edit_first_op(True, f"מספר {VALID_ID}")))
+    out = svc.handle(req(f"ת\"ז {VALID_ID}"))
+    assert VALID_ID not in (out.get("text") or "")            # the residue check stops it
+    assert rep.events[0].message_sent is False
+
+
 def test_unsupported_file_is_unresolved(tmp_path, engine):
     def pick_original(job, scan):
         return WorkerDecision(job_id=job.job_id, action="approve", decided_at=datetime.now(timezone.utc),

@@ -316,9 +316,11 @@ class AgentService:
         if rebind is None:
             return
         try:
-            rebind(app, previous_id, conversation_id)
+            moved = rebind(app, previous_id, conversation_id)
+            log.info("new %s chat got its real id: %s mappings carried over", app, moved)
         except ValueError:
-            pass                      # the real chat already has mappings of its own: keep them
+            # the real chat already has mappings of its own: keep them
+            log.info("new %s chat got its real id, but that chat already has mappings: nothing carried over", app)
         except Exception as exc:  # noqa: BLE001 - worst case the numbering restarts; never block the send
             log.warning("rebind_conversation failed: %s", type(exc).__name__)
 

@@ -59,6 +59,8 @@ function watchUrl() {
   } else {
     rebindFrom = id ? savedRebind(id) : null;   // some other chat, or our new chat after a reload
   }
+  log("chat id:", wasNew ? "(new chat)" : "(other chat)", "->", id || "(new chat)", "| last sent:", lastSentId,
+      "| sent", Math.round((Date.now() - lastSentAt) / 1000), "s ago | carry over from:", rebindFrom);
   if (!id) tempId = null;             // back to a new chat: next message gets a fresh temporary id
   if (!wasNew || !rebindFrom) sentLines.clear();   // another chat (not our new chat that just got its id)
 }
@@ -301,6 +303,7 @@ async function intercept(e, box) {
       setBadge("בודק את הטקסט והקבצים...", "amber");
       try {
         const conversation = nextConversation();
+        log("scan in chat:", conversation.conversation_id, "| previous:", conversation.previous_conversation_id);
         markSent(conversation);
         reply = await AG_CLIENT.scan({
           app: SITE.app,

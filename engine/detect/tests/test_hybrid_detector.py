@@ -166,6 +166,24 @@ def test_digits_after_a_digit_and_hyphen_are_not_an_id():
     assert not [g for g in _cats("קידומת 03-123456782") if g[0] == "NATIONAL_ID"]
 
 
+@pytest.mark.parametrize("text, value", [
+    ("הלקוח 123-456-782 התקשר", "123-456-782"),           # groups of 3, no ID word
+    ("הלקוח 123 456 782 התקשר", "123 456 782"),
+    ("מספר 12345678-2", "12345678-2"),
+])
+def test_an_id_written_in_groups_is_found_by_its_check_digit(text, value):
+    assert ("NATIONAL_ID", value) in _cats(text), _cats(text)
+
+
+@pytest.mark.parametrize("text", ["123-456-789", "מספרים 123 456 789", "שנים 2023 2024 2025", "סכום 1 234 567 890"])
+def test_grouped_digits_with_a_wrong_check_digit_are_not_an_id(text):
+    assert not [g for g in _cats(text) if g[0] == "NATIONAL_ID"], _cats(text)
+
+
+def test_a_phone_written_with_dots_is_found():
+    assert ("PHONE", "050.123.4567") in _cats("אפשר להשיג אותו ב-050.123.4567")
+
+
 def test_a_wrong_check_digit_is_not_an_id_even_after_the_id_word():
     assert not [g for g in _cats('ת"ז 123456789') if g[0] == "NATIONAL_ID"]
 

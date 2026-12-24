@@ -88,14 +88,15 @@ BANK_CONTEXT = re.compile(r'חשבון|ח-ן|ח\.ן|ח"ן|ח״ן|account|acct', 
 EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+])(?<![A-Za-z0-9]-)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 IBAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){10,30}(?![A-Za-z0-9])")
 CARD_RE = re.compile(r"(?<!\d)(?<!\d-)(?:\d[ -]?){12,18}\d(?![\d-])")
-# 9 digits, or 8 + "-" + check digit; never part of a longer digit run
-ID_RE = re.compile(r"(?<!\d)(?<!\d-)(?:\d{9}|\d{8}-\d|\d{5,8})(?![\d-])")
+# 9 digits as one run, as 8 + "-" + check digit, or in groups of 3 (123-456-782 / 123 456 782); never part of a
+# longer digit run. Only the check digit decides whether it is an ID, not a word before it.
+ID_RE = re.compile(r"(?<!\d)(?<!\d[- ])(?:\d{9}|\d{8}-\d|\d{3}([- ])\d{3}\1\d{3}|\d{5,8})(?![\d]|[- ]\d)")
 # Israeli phones: mobile 05X, landline 02/03/04/08/09, 07X VOIP, 1-700/1-800, +972
 PHONE_RE = re.compile(
     r"(?<![\d+])(?:"
-    r"(?:\+|00)972[ -]?\(?0?\)?(?:5\d|7\d|[23489])[ -]?\d{3}[ -]?\d{4}"
-    r"|0(?:5\d|7\d)[ -]?\d{3}[ -]?\d{4}"
-    r"|0[23489][ -]?\d{3}[ -]?\d{4}"
+    r"(?:\+|00)972[ .-]?\(?0?\)?(?:5\d|7\d|[23489])[ .-]?\d{3}[ .-]?\d{4}"
+    r"|0(?:5\d|7\d)[ .-]?\d{3}[ .-]?\d{4}"
+    r"|0[23489][ .-]?\d{3}[ .-]?\d{4}"
     r"|1-?(?:700|800|599)-?\d{3}-?\d{3}"
     r"|\+(?!972)\d{1,3}[ -]?(?:\(\d{1,4}\)[ -]?)?\d{2,4}[ -]?\d{3,4}[ -]?\d{3,4}"
     r")(?![\d])"
@@ -162,7 +163,7 @@ def find_structured(text: str) -> list[RawHit]:
         s, e = m.start(), m.end()
         if not free(s, e):
             continue
-        digits = m.group(0).replace("-", "")
+        digits = re.sub(r"[- ]", "", m.group(0))
         context = _near(text, s, e, ID_CONTEXT)
         if israeli_id_valid(digits):
             if len(digits) == 9:
