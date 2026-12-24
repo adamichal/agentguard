@@ -154,6 +154,18 @@ def test_ids_and_phones_are_found_by_their_shape_not_by_a_word_before_them(text,
     assert (cat, value) in _cats(text), _cats(text)
 
 
+@pytest.mark.parametrize("text, value", [
+    ("ת\"ז 000000018 ו-123456782", "123456782"),        # "and-": the hyphen belongs to the Hebrew prefix
+    ("נרשם ב-123456782", "123456782"),
+])
+def test_an_id_after_a_hebrew_prefix_with_a_hyphen_is_found(text, value):
+    assert ("NATIONAL_ID", value) in _cats(text), _cats(text)
+
+
+def test_digits_after_a_digit_and_hyphen_are_not_an_id():
+    assert not [g for g in _cats("קידומת 03-123456782") if g[0] == "NATIONAL_ID"]
+
+
 def test_a_wrong_check_digit_is_not_an_id_even_after_the_id_word():
     assert not [g for g in _cats('ת"ז 123456789') if g[0] == "NATIONAL_ID"]
 

@@ -87,9 +87,9 @@ BANK_CONTEXT = re.compile(r'חשבון|ח-ן|ח\.ן|ח"ן|ח״ן|account|acct', 
 # ------------------------------------------------------------------ patterns
 EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+])(?<![A-Za-z0-9]-)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 IBAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){10,30}(?![A-Za-z0-9])")
-CARD_RE = re.compile(r"(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])")
+CARD_RE = re.compile(r"(?<!\d)(?<!\d-)(?:\d[ -]?){12,18}\d(?![\d-])")
 # 9 digits, or 8 + "-" + check digit; never part of a longer digit run
-ID_RE = re.compile(r"(?<![\d-])(?:\d{9}|\d{8}-\d|\d{5,8})(?![\d-])")
+ID_RE = re.compile(r"(?<!\d)(?<!\d-)(?:\d{9}|\d{8}-\d|\d{5,8})(?![\d-])")
 # Israeli phones: mobile 05X, landline 02/03/04/08/09, 07X VOIP, 1-700/1-800, +972
 PHONE_RE = re.compile(
     r"(?<![\d+])(?:"
