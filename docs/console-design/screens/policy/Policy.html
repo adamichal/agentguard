@@ -1,0 +1,620 @@
+<!DOCTYPE html><html lang="he" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>מדיניות — AgentGuard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="976ab9e7edc5e204===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'sidebar-bg': '#12332B',
+        'on-sidebar': '#FFFFFF',
+        'sidebar-muted': '#B8D0C7',
+        'sidebar-active': '#1C4B3F',
+        'sidebar-border': '#235347',
+        'primary': '#0F7B5A',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#E6F4EF',
+        'on-primary-container': '#084C37',
+        'secondary': '#3F5E54',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#E3EDE9',
+        'on-secondary-container': '#243B34',
+        'surface': '#F4F6F5',
+        'on-surface': '#131E19',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#EDF1EF',
+        'surface-container': '#E4EAE7',
+        'surface-container-high': '#DAE2DE',
+        'on-surface-variant': '#4B5953',
+        'outline': '#6E7A73',
+        'outline-variant': '#D4DDD9',
+        'warning': '#904D00',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#6E3900',
+        'error': '#B91D20',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#93000E',
+        'success': '#0F7B5A',
+        'on-success': '#FFFFFF',
+        'success-container': '#E6F4EF',
+        'on-success-container': '#084C37',
+        'scrim': '#0B1C16',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '28px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Heebo"', 'sans-serif'],
+        'headline': ['"Heebo"', 'sans-serif'],
+        'title': ['"Heebo"', 'sans-serif'],
+        'body': ['"Heebo"', 'sans-serif'],
+        'label': ['"Heebo"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    body { letter-spacing: 0px; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body text-body-md antialiased">
+  <div class="min-h-screen flex bg-surface">
+
+    <!-- Right-hand Persistent Sidebar (RTL) - identical shell -->
+    <aside class="w-[260px] shrink-0 min-h-screen bg-sidebar-bg text-on-sidebar flex flex-col justify-between border-l border-sidebar-border">
+      <div class="p-gutter-lg flex flex-col gap-gutter-xl">
+        <div class="flex items-center gap-3 px-2 pt-1">
+          <img src="data:image/png;base64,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" alt="AgentGuard" class="w-10 h-10 rounded-md object-cover shrink-0" data-stitch-original-src="143214db33cd7979===../../uploads/image-79039d.png">
+          <div class="flex flex-col">
+            <span data-design-text-token="headline-sm" class="font-headline text-headline-sm text-on-sidebar leading-tight" dir="ltr">AgentGuard</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-sidebar-muted">קונסולת ניהול</span>
+          </div>
+        </div>
+
+        <nav aria-label="ניווט ראשי" class="flex flex-col gap-1.5">
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded text-sidebar-muted hover:bg-sidebar-active hover:text-on-sidebar transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">fact_check</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">אירועים</span>
+          </a>
+          <a href="#" aria-current="page" class="flex items-center gap-3 px-3.5 py-2.5 rounded bg-sidebar-active text-on-sidebar transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[20px] text-on-sidebar" aria-hidden="true">tune</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">מדיניות</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded text-sidebar-muted hover:bg-sidebar-active hover:text-on-sidebar transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu_book</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">מילון ארגוני</span>
+          </a>
+          <a href="#" class="flex items-center gap-3 px-3.5 py-2.5 rounded text-sidebar-muted hover:bg-sidebar-active hover:text-on-sidebar transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">laptop_windows</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">חיבור מחשבים</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="p-gutter-lg flex flex-col gap-gutter-md border-t border-sidebar-border">
+        <div class="p-3 rounded bg-sidebar-active/70 border border-sidebar-border">
+          <div class="flex items-start gap-2">
+            <span class="material-symbols-outlined text-[18px] text-sidebar-muted shrink-0 mt-0.5" aria-hidden="true">lock</span>
+            <p data-design-text-token="label-sm" class="font-label text-label-sm text-sidebar-muted leading-relaxed">
+              לשרת מגיעים רק נתוני אירועים. תוכן ההודעות והקבצים לא יוצא ממחשב העובד.
+            </p>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between px-1">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-full bg-sidebar-active flex items-center justify-center text-on-sidebar">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">person</span>
+            </div>
+            <div class="flex flex-col">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-on-sidebar">מנהל המשרד</span>
+              <span id="sidebar-policy-ver" data-design-text-token="label-sm" class="font-label text-label-sm text-sidebar-muted">מדיניות גרסה 12</span>
+            </div>
+          </div>
+          <button type="button" aria-label="יציאה מהמערכת" class="p-1.5 rounded text-sidebar-muted hover:text-on-sidebar hover:bg-sidebar-active transition-colors duration-state-change ease-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-[18px] scale-x-[-1]" aria-hidden="true">logout</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area (with bottom padding for sticky save bar) -->
+    <main class="flex-1 min-w-0 p-page-margin pb-28 flex flex-col gap-section">
+      <!-- Page Header -->
+      <header class="flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex flex-col gap-1">
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-on-surface">מדיניות</h1>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">
+            הגדרת כללי הזיהוי וההחלפה הפועלים מקומית במחשבי העובדים.
+          </p>
+        </div>
+      </header>
+
+      <!-- Save Confirmation Banner -->
+      <div id="save-banner" hidden role="status" class="p-gutter-md rounded-md bg-success-container border border-primary flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-3">
+          <span class="material-symbols-outlined text-[20px] text-on-success-container" aria-hidden="true">check_circle</span>
+          <p id="save-banner-text" data-design-text-token="body-sm" class="font-body text-body-sm text-on-success-container">
+            גרסה 13 נשמרה. המחשבים המחוברים יתעדכנו בתוך כ-5 דקות.
+          </p>
+        </div>
+        <button id="close-save-banner" type="button" aria-label="סגירת הודעה" class="text-on-success-container hover:opacity-75 cursor-pointer">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <!-- Mode Selector Card: אזהרה (default) / חסימה -->
+      <section aria-label="מצב פעולת המערכת" class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+        <div class="flex flex-wrap items-start justify-between gap-gutter-md">
+          <div class="flex flex-col gap-1 max-w-2xl">
+            <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-on-surface">מצב פעולה כללי</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">
+              במצב <strong class="font-semibold text-on-surface">אזהרה</strong> העובד מקבל התראה ויכול להמשיך בעבודה. במצב <strong class="font-semibold text-on-surface">חסימה</strong> העובד לא יוכל לשלוח את הערך המקורי בקטגוריות שסומנו לחסימה.
+            </p>
+          </div>
+
+          <div class="inline-flex rounded-md border border-outline-variant bg-surface-container-low p-1 shrink-0" role="radiogroup" aria-label="בחירת מצב פעולה">
+            <button id="mode-warn" type="button" role="radio" aria-checked="true" class="px-4 py-2 rounded font-label text-label-lg bg-primary text-on-primary cursor-pointer transition-colors duration-state-change">
+              אזהרה (ברירת מחדל)
+            </button>
+            <button id="mode-block" type="button" role="radio" aria-checked="false" class="px-4 py-2 rounded font-label text-label-lg text-on-surface-variant hover:text-on-surface cursor-pointer transition-colors duration-state-change">
+              חסימה
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Category Groups -->
+      <section aria-label="קטגוריות זיהוי וטיפול" class="flex flex-col gap-gutter-md" id="categories-container">
+        <!-- Populated cleanly by script for exact action-per-category mapping -->
+      </section>
+
+      <!-- Amount Ranges Editor + Identity Consistency + Clean Copy Toggle -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-gutter-md items-start">
+        <!-- Amount Ranges Editor -->
+        <section aria-label="טווחי סכומים" class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <div class="flex flex-col gap-0.5">
+              <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-on-surface">טווחי סכומים</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">סכומים מדויקים מוחלפים לטווח התואם לפי סדר עולה.</p>
+            </div>
+            <button id="btn-add-range" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low font-label text-label-md cursor-pointer whitespace-nowrap shrink-0">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
+              <span>הוספת טווח</span>
+            </button>
+          </div>
+
+          <div id="ranges-list" class="flex flex-col gap-2">
+            <!-- Populated by script -->
+          </div>
+        </section>
+
+        <!-- Identity Consistency & Hidden Content Clean Copy -->
+        <div class="flex flex-col gap-gutter-md">
+          <section aria-label="עקביות זהויות בדויות" class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            <div class="flex flex-col gap-0.5">
+              <h2 data-design-text-token="headline-sm" class="font-headline text-headline-sm text-on-surface">עקביות זהות בדויה</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">קובע האם אותו שם או מספר יקבלו את אותו כינוי בדוי לאורך זמן.</p>
+            </div>
+            <div class="flex flex-col gap-2.5">
+              <label class="flex items-center gap-3 p-3 rounded border border-outline-variant bg-surface-container-low/50 cursor-pointer">
+                <input type="radio" name="identity-consistency" value="machine" checked class="text-primary focus:ring-primary change-track">
+                <div class="flex flex-col">
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">קבועה לכל מחשב (ברירת מחדל)</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">שומר על המשכיות בשיחות המשך מול כלי ה-<span dir="ltr">AI</span>.</span>
+                </div>
+              </label>
+              <label class="flex items-center gap-3 p-3 rounded border border-outline-variant cursor-pointer">
+                <input type="radio" name="identity-consistency" value="per-send" class="text-primary focus:ring-primary change-track">
+                <div class="flex flex-col">
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">חדשה בכל שליחה</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">מייצר כינוי חדש בכל הודעה או קובץ שנשלח.</span>
+                </div>
+              </label>
+            </div>
+          </section>
+
+          <section aria-label="הסרת תוכן מוסתר" class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex items-center justify-between gap-gutter-md">
+            <div class="flex flex-col gap-0.5">
+              <h2 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">הסרת תוכן מוסתר מההעתק הנקי</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">מנקה הערות מוסתרות, טקסט לבן ומטא-דאטה מקבצים לפני השליחה.</p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+              <input type="checkbox" checked class="sr-only peer change-track" aria-label="הסרת תוכן מוסתר מההעתק הנקי">
+              <div class="w-11 h-6 bg-surface-container rounded-full peer peer-checked:bg-primary transition-colors after:content-[&#39;&#39;] after:absolute after:top-0.5 after:right-0.5 after:bg-surface-container-lowest after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:-translate-x-5"></div>
+            </label>
+          </section>
+        </div>
+      </div>
+
+      <!-- Collapsed Advanced Settings -->
+      <section aria-label="הגדרות מתקדמות" class="bg-surface-container-lowest border border-outline-variant rounded-md overflow-hidden">
+        <button id="btn-toggle-advanced" type="button" aria-expanded="false" class="w-full px-gutter-lg py-gutter-md flex items-center justify-between text-right hover:bg-surface-container-low transition-colors cursor-pointer">
+          <div class="flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">settings</span>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-on-surface">הגדרות מתקדמות</span>
+          </div>
+          <span id="advanced-chevron" class="material-symbols-outlined text-[20px] text-on-surface-variant transition-transform" aria-hidden="true">expand_more</span>
+        </button>
+
+        <div id="advanced-panel" hidden class="p-gutter-lg border-t border-outline-variant grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-lg">
+          <label class="flex flex-col gap-1.5">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">סף ביטחון לזיהוי (לפי קטגוריה)</span>
+            <select class="rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-sm py-2 pr-8 pl-3 change-track">
+              <option value="balanced" selected>מאוזן (ברירת מחדל — 0.75)</option>
+              <option value="strict">מחמיר (0.60)</option>
+              <option value="high">ודאות גבוהה בלבד (0.85)</option>
+            </select>
+          </label>
+
+          <label class="flex flex-col gap-1.5">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">סף זיהוי הוראות זדוניות</span>
+            <input type="number" step="0.05" min="0.1" max="1" value="0.7" dir="ltr" class="rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-sm py-2 px-3 tabular-nums change-track">
+          </label>
+
+          <label class="flex flex-col gap-1.5">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">מגבלת זמן סריקה (שניות)</span>
+            <input type="number" value="90" dir="ltr" class="rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-sm py-2 px-3 tabular-nums change-track">
+          </label>
+
+          <label class="flex flex-col gap-1.5">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">גודל קובץ מרבי לסריקה</span>
+            <input type="text" value="25MB" dir="ltr" class="rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-sm py-2 px-3 tabular-nums change-track">
+          </label>
+
+          <div class="flex flex-col gap-1.5 md:col-span-2">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">אתרי <span dir="ltr">AI</span> נתמכים בדפדפן</span>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <span class="px-3 py-1 rounded-full bg-surface-container-low border border-outline-variant font-label text-label-md text-on-surface" dir="ltr">claude.ai</span>
+              <span class="px-3 py-1 rounded-full bg-surface-container-low border border-outline-variant font-label text-label-md text-on-surface" dir="ltr">chatgpt.com</span>
+              <span class="px-3 py-1 rounded-full bg-surface-container-low border border-outline-variant font-label text-label-md text-on-surface" dir="ltr">gemini.google.com</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Quiet Privacy Note -->
+      <footer class="pt-gutter-sm border-t border-outline-variant">
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">
+          לשרת מגיעים רק נתוני אירועים. תוכן ההודעות והקבצים לא יוצא ממחשב העובד.
+        </p>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Sticky Save Bar -->
+  <div class="fixed bottom-0 left-0 right-[260px] z-30 bg-surface-container-lowest border-t border-outline-variant px-page-margin py-gutter-md flex items-center justify-between gap-gutter-md">
+    <div class="flex items-center gap-gutter-md">
+      <span id="sticky-version" data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface tabular-nums">גרסה נוכחית: 12</span>
+      <span class="text-outline-variant">|</span>
+      <span id="unsaved-count" data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">אין שינויים שלא נשמרו</span>
+    </div>
+
+    <button id="btn-save-policy" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-primary text-on-primary hover:bg-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change cursor-pointer">
+      <span data-design-text-token="label-lg" class="font-label text-label-lg">שמירת מדיניות</span>
+    </button>
+  </div>
+
+  <!-- Confirmation Modal before switching to Block Mode -->
+  <div id="block-modal-backdrop" hidden class="fixed inset-0 z-40 bg-scrim/40"></div>
+  <div id="block-modal" hidden role="dialog" aria-modal="true" aria-labelledby="block-modal-title" class="fixed inset-0 z-50 flex items-center justify-center p-gutter-lg">
+    <div class="w-full max-w-md bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-full bg-warning-container text-on-warning-container flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">warning</span>
+        </div>
+        <div class="flex flex-col gap-1">
+          <h2 id="block-modal-title" data-design-text-token="headline-sm" class="font-headline text-headline-sm text-on-surface">מעבר למצב חסימה</h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">
+            במצב חסימה עובדים לא יוכלו לשלוח את הערך המקורי בקטגוריות שיסומנו לחסימה. פעולה זו עלולה לעצור עבודה במקרה של זיהוי שגוי.
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-outline-variant">
+        <button id="btn-cancel-block" type="button" class="px-4 py-2 rounded border border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container-low font-label text-label-lg cursor-pointer">
+          ביטול
+        </button>
+        <button id="btn-confirm-block" type="button" class="px-4 py-2 rounded bg-warning text-on-warning hover:opacity-90 font-label text-label-lg cursor-pointer">
+          מעבר למצב חסימה
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CATEGORY_GROUPS = [
+      {
+        title: 'מידע מזהה',
+        items: [
+          { name: 'תעודת זהות', enabled: true, action: 'זהות בדויה', actions: ['זהות בדויה', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: true },
+          { name: 'כרטיס אשראי', enabled: true, action: 'השחרה', actions: ['זהות בדויה', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: true },
+          { name: 'IBAN', ltr: true, enabled: true, action: 'השחרה', actions: ['זהות בדויה', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: true },
+          { name: 'חשבון בנק', enabled: true, action: 'השחרה', actions: ['זהות בדויה', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: true },
+          { name: 'טלפון', enabled: true, action: 'זהות בדויה', actions: ['זהות בדויה', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: false },
+          { name: 'דוא״ל', enabled: true, action: 'זהות בדויה', actions: ['זהות בדויה', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: false }
+        ]
+      },
+      {
+        title: 'שמות ופרטים עסקיים',
+        items: [
+          { name: 'אנשים', enabled: true, action: 'זהות בדויה', actions: ['זהות בדויה', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: false },
+          { name: 'חברות', enabled: true, action: 'זהות בדויה', actions: ['זהות בדויה', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: false },
+          { name: 'מיקומים', enabled: true, action: 'זהות בדויה', actions: ['זהות בדויה', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: false },
+          { name: 'פרויקטים', enabled: true, action: 'זהות בדויה', actions: ['זהות בדויה', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: false },
+          { name: 'סכומים', enabled: true, action: 'טווח', actions: ['טווח', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: false },
+          { name: 'תאריכים', enabled: false, action: 'אזהרה בלבד', actions: ['זהות בדויה', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: false }
+        ]
+      },
+      {
+        title: 'מונחי הארגון',
+        items: [
+          { name: 'מונחים מהמילון', enabled: true, action: 'זהות בדויה', actions: ['זהות בדויה', 'השחרה', 'אזהרה בלבד', 'התעלמות'], block: true }
+        ]
+      },
+      {
+        title: 'תוכן חשוד',
+        items: [
+          { name: 'הוראות זדוניות', enabled: true, action: 'אזהרה בלבד', actions: ['אזהרה בלבד', 'מחיקת תוכן מוסתר', 'התעלמות'], block: true },
+          { name: 'תוכן מוסתר', enabled: true, action: 'מחיקת תוכן מוסתר', actions: ['מחיקת תוכן מוסתר', 'אזהרה בלבד', 'התעלמות'], block: true }
+        ]
+      }
+    ];
+
+    let ranges = [
+      { limit: '100,000', label: 'עד 100 אלף ₪' },
+      { limit: '500,000', label: 'בין 100 ל-500 אלף ₪' },
+      { limit: '1,000,000', label: 'בין 500 אלף למיליון ₪' },
+      { limit: '1,500,000', label: 'בין 1 ל-1.5 מיליון ₪' }
+    ];
+
+    let isBlockMode = false;
+    let unsavedChanges = 0;
+    let currentVersion = 12;
+
+    function markChanged() {
+      unsavedChanges += 1;
+      const el = document.getElementById('unsaved-count');
+      el.textContent = `${unsavedChanges} שינויים שלא נשמרו`;
+      el.className = 'font-label text-label-md text-warning';
+    }
+
+    function renderCategories() {
+      const container = document.getElementById('categories-container');
+      container.innerHTML = CATEGORY_GROUPS.map((grp, gIdx) => `
+        <article class="bg-surface-container-lowest border border-outline-variant rounded-md overflow-hidden">
+          <header class="px-gutter-lg py-3 bg-surface-container-low border-b border-outline-variant flex items-center justify-between">
+            <h2 class="font-headline text-headline-sm text-on-surface">${grp.title}</h2>
+            <span class="font-label text-label-md text-on-surface-variant">חסימה זמינה במצב חסימה</span>
+          </header>
+          <div class="divide-y divide-outline-variant">
+            ${grp.items.map((item, iIdx) => `
+              <div class="px-gutter-lg py-3.5 grid grid-cols-[1fr_200px_110px] items-center gap-gutter-md">
+                <div class="flex items-center gap-3">
+                  <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input type="checkbox" data-g="${gIdx}" data-i="${iIdx}" class="cat-toggle sr-only peer" ${item.enabled ? 'checked' : ''} aria-label="הפעלת ${item.name}" />
+                    <div class="w-10 h-5 bg-surface-container rounded-full peer peer-checked:bg-primary transition-colors after:content-[''] after:absolute after:top-0.5 after:right-0.5 after:bg-surface-container-lowest after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:-translate-x-5"></div>
+                  </label>
+                  <span class="font-body text-body-md ${item.enabled ? 'text-on-surface' : 'text-on-surface-variant'}" ${item.ltr ? 'dir="ltr"' : ''}>${item.name}</span>
+                </div>
+
+                <select data-g="${gIdx}" data-i="${iIdx}" class="cat-action rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-sm py-1.5 pr-8 pl-3 focus:border-primary focus:ring-1 focus:ring-primary" ${!item.enabled ? 'disabled' : ''}>
+                  ${item.actions.map(act => `<option value="${act}" ${act === item.action ? 'selected' : ''}>${act}</option>`).join('')}
+                </select>
+
+                <label class="inline-flex items-center justify-end gap-2 ${isBlockMode && item.enabled ? 'cursor-pointer text-on-surface' : 'cursor-not-allowed text-on-surface-variant'}">
+                  <input type="checkbox" data-g="${gIdx}" data-i="${iIdx}" class="cat-block rounded border-outline-variant text-warning focus:ring-warning disabled:opacity-50" ${item.block ? 'checked' : ''} ${(!isBlockMode || !item.enabled) ? 'disabled' : ''} />
+                  <span class="font-label text-label-md">חסימה</span>
+                </label>
+              </div>
+            `).join('')}
+          </div>
+        </article>
+      `).join('');
+
+      container.querySelectorAll('.cat-toggle').forEach(el => {
+        el.addEventListener('change', (e) => {
+          const g = +e.target.dataset.g, i = +e.target.dataset.i;
+          CATEGORY_GROUPS[g].items[i].enabled = e.target.checked;
+          markChanged();
+          renderCategories();
+        });
+      });
+
+      container.querySelectorAll('.cat-action').forEach(el => {
+        el.addEventListener('change', (e) => {
+          const g = +e.target.dataset.g, i = +e.target.dataset.i;
+          CATEGORY_GROUPS[g].items[i].action = e.target.value;
+          markChanged();
+        });
+      });
+
+      container.querySelectorAll('.cat-block').forEach(el => {
+        el.addEventListener('change', (e) => {
+          const g = +e.target.dataset.g, i = +e.target.dataset.i;
+          CATEGORY_GROUPS[g].items[i].block = e.target.checked;
+          markChanged();
+        });
+      });
+    }
+
+    function renderRanges() {
+      const list = document.getElementById('ranges-list');
+      list.innerHTML = ranges.map((r, idx) => `
+        <div class="grid grid-cols-[130px_1fr_36px] items-center gap-2">
+          <input type="text" value="${r.limit}" dir="ltr" aria-label="תקרת סכום" class="range-limit rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-sm py-1.5 px-2.5 tabular-nums text-left" data-idx="${idx}" />
+          <input type="text" value="${r.label}" aria-label="תווית טווח" class="range-label rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-sm py-1.5 px-2.5" data-idx="${idx}" />
+          <button type="button" data-idx="${idx}" aria-label="הסרת טווח" class="range-remove w-9 h-9 inline-flex items-center justify-center rounded text-on-surface-variant hover:bg-surface-container hover:text-error cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete_outline</span>
+          </button>
+        </div>
+      `).join('');
+
+      list.querySelectorAll('.range-limit, .range-label').forEach(el => {
+        el.addEventListener('input', markChanged);
+      });
+      list.querySelectorAll('.range-remove').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const idx = +e.currentTarget.dataset.idx;
+          ranges.splice(idx, 1);
+          markChanged();
+          renderRanges();
+        });
+      });
+    }
+
+    document.getElementById('btn-add-range').addEventListener('click', () => {
+      ranges.push({ limit: '3,000,000', label: 'בין 1.5 ל-3 מיליון ₪' });
+      markChanged();
+      renderRanges();
+    });
+
+    // Mode switching with confirmation modal
+    const modeWarn = document.getElementById('mode-warn');
+    const modeBlock = document.getElementById('mode-block');
+    const modal = document.getElementById('block-modal');
+    const modalBackdrop = document.getElementById('block-modal-backdrop');
+
+    function applyModeUI() {
+      if (isBlockMode) {
+        modeWarn.className = 'px-4 py-2 rounded font-label text-label-lg text-on-surface-variant hover:text-on-surface cursor-pointer transition-colors duration-state-change';
+        modeBlock.className = 'px-4 py-2 rounded font-label text-label-lg bg-warning text-on-warning cursor-pointer transition-colors duration-state-change';
+        modeWarn.setAttribute('aria-checked', 'false');
+        modeBlock.setAttribute('aria-checked', 'true');
+      } else {
+        modeWarn.className = 'px-4 py-2 rounded font-label text-label-lg bg-primary text-on-primary cursor-pointer transition-colors duration-state-change';
+        modeBlock.className = 'px-4 py-2 rounded font-label text-label-lg text-on-surface-variant hover:text-on-surface cursor-pointer transition-colors duration-state-change';
+        modeWarn.setAttribute('aria-checked', 'true');
+        modeBlock.setAttribute('aria-checked', 'false');
+      }
+      renderCategories();
+    }
+
+    modeWarn.addEventListener('click', () => {
+      if (!isBlockMode) return;
+      isBlockMode = false;
+      markChanged();
+      applyModeUI();
+    });
+
+    modeBlock.addEventListener('click', () => {
+      if (isBlockMode) return;
+      modalBackdrop.hidden = false;
+      modal.hidden = false;
+    });
+
+    function closeBlockModal() {
+      modal.hidden = true;
+      modalBackdrop.hidden = true;
+    }
+
+    document.getElementById('btn-cancel-block').addEventListener('click', closeBlockModal);
+    document.getElementById('btn-confirm-block').addEventListener('click', () => {
+      isBlockMode = true;
+      markChanged();
+      closeBlockModal();
+      applyModeUI();
+    });
+
+    // Advanced settings accordion
+    const advBtn = document.getElementById('btn-toggle-advanced');
+    const advPanel = document.getElementById('advanced-panel');
+    const advChevron = document.getElementById('advanced-chevron');
+    advBtn.addEventListener('click', () => {
+      const open = advPanel.hidden;
+      advPanel.hidden = !open;
+      advBtn.setAttribute('aria-expanded', String(open));
+      advChevron.textContent = open ? 'expand_less' : 'expand_more';
+    });
+
+    // Save policy
+    const saveBanner = document.getElementById('save-banner');
+    const saveBannerText = document.getElementById('save-banner-text');
+    document.getElementById('close-save-banner').addEventListener('click', () => saveBanner.hidden = true);
+    document.getElementById('btn-save-policy').addEventListener('click', () => {
+      currentVersion += 1;
+      unsavedChanges = 0;
+      document.getElementById('sticky-version').textContent = `גרסה נוכחית: ${currentVersion}`;
+      document.getElementById('sidebar-policy-ver').textContent = `מדיניות גרסה ${currentVersion}`;
+      const uc = document.getElementById('unsaved-count');
+      uc.textContent = 'אין שינויים שלא נשמרו';
+      uc.className = 'font-body text-body-sm text-on-surface-variant';
+      saveBannerText.textContent = `גרסה ${currentVersion} נשמרה. המחשבים המחוברים יתעדכנו בתוך כ-5 דקות.`;
+      saveBanner.hidden = false;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    document.querySelectorAll('.change-track').forEach(el => el.addEventListener('change', markChanged));
+
+    renderCategories();
+    renderRanges();
+  </script>
+
+
+</body></html>

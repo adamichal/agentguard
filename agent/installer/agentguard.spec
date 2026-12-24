@@ -10,6 +10,7 @@ import agentguard_contracts
 
 ROOT = Path(SPECPATH).parents[1]
 CONTRACTS = Path(agentguard_contracts.__file__).resolve().parents[1]
+REPORTER = ROOT / "server" / "reporter"            # Shai's event reporter library (agentguard_reporter)
 datas = [
     (str(CONTRACTS / "examples" / "policy_default.json"), "contracts/examples"),   # offline policy fallback
     (str(ROOT / "agent" / "worker_ui" / "index.html"), "agent/worker_ui"),
@@ -18,9 +19,11 @@ datas = [
 hidden = ["webview", "pystray._win32", "win32clipboard", "pynput.keyboard._win32", "pynput.mouse._win32",
           "engine.adapters.docx", "engine.adapters.pdf", "engine.adapters.xlsx", "engine.adapters.xlsx.adapter", "openpyxl",
           "engine.detect", "engine.detect.hybrid_detector", "engine.detect.dicta_ner", "engine.detect.entities", "engine.detect.injection",
-          "engine.detect.lexicon", "engine.detect.patterns", "engine.plan", "engine.plan.pseudonym_planner", "engine.vault.panel", "agent.worker_ui", "agent.worker_ui.__main__", "agent.worker_ui.api", "agent.desktop.capture"]
+          "engine.detect.lexicon", "engine.detect.patterns", "engine.plan", "engine.plan.pseudonym_planner", "engine.vault.panel", "agent.worker_ui", "agent.worker_ui.__main__", "agent.worker_ui.api", "agent.desktop.capture",
+          "agentguard_reporter", "agentguard_reporter.reporter", "agentguard_reporter.transport", "agentguard_reporter.event_queue",
+          "agentguard_reporter.protector"]
 
-a = Analysis([str(ROOT / "agent" / "__main__.py")], pathex=[str(ROOT), str(CONTRACTS)], datas=datas, hiddenimports=hidden)
+a = Analysis([str(ROOT / "agent" / "__main__.py")], pathex=[str(ROOT), str(CONTRACTS), str(REPORTER)], datas=datas, hiddenimports=hidden)
 r = Analysis([str(ROOT / "agent" / "nm_relay" / "__main__.py")], pathex=[str(ROOT), str(CONTRACTS)])
 MERGE((a, "agentguard-agent", "agentguard-agent"), (r, "agentguard-relay", "agentguard-relay"))
 

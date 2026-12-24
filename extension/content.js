@@ -1,0 +1,686 @@
+// Site-independent logic. Site details come from sites.js (AG_SITES, AG_GENERIC_BOX).
+
+const AGENT_TIMEOUT_MS = 60000;   // no answer from the agent -> do NOT send
+const HEALTH_TIMEOUT_MS = 15000;  // text box not found by then -> site adapter is broken
+
+const log = (...a) => console.log("[AgentGuard]", ...a);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const norm = (s) => (s || "").replace(/\s+/g, " ").trim();
+
+const SITE = AG_SITES.find((s) =>
+  s.hosts.some((h) => location.hostname === h || location.hostname.endsWith("." + h))
+);
+
+// ---------------------------------------------------------------- conversation id
+// The id comes from the page URL (rule per site in sites.js). A new chat has none yet, so it
+// gets a temporary "new:<uuid>" (one per new chat in this tab). Once the site gives the chat a
+// real id, the first message after that also carries previous_conversation_id (the temporary
+// id), exactly once, so the agent's vault can move the tokens over (contract 1.1).
+const REBIND_WINDOW_MS = 180000;   // a real id that appears this long after our last message is a chat we opened, not the new one
+
+let tempId = null;       // "new:<uuid>" of the chat we are in (null until the first message)
+let lastSentId = null;   // conversation_id of the last message we sent
+let lastSentAt = 0;
+let rebindFrom = null;   // temporary id waiting to be reported with the real one
+let urlId = null;        // the id currently in the URL (null on a new chat)
+
+// The temporary id also survives a page reload (this tab only, ids only): without it the first answer could not be restored
+// after a reload, and the second message would start the tokens again.
+const REBIND_KEY = "ag-rebind";
+
+function savedRebind(id) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(REBIND_KEY));
+    return saved?.id === id && saved.from?.startsWith("new:") ? saved.from : null;
+  } catch { return null; }
+}
+
+function saveRebind(value) {
+  try {
+    if (value) sessionStorage.setItem(REBIND_KEY, JSON.stringify(value));
+    else sessionStorage.removeItem(REBIND_KEY);
+  } catch { /* storage blocked: only the reload case is lost */ }
+}
+
+function idFromUrl() {
+  const m = SITE.conversation && location.pathname.match(SITE.conversation);
+  return m ? m[1] : null;
+}
+
+function watchUrl() {
+  const id = idFromUrl();
+  if (id === urlId) return;
+  const wasNew = urlId === null;
+  urlId = id;
+  const justSent = bypass || Date.now() - lastSentAt < REBIND_WINDOW_MS;   // bypass: the URL can change while resend() still runs
+  if (id && wasNew && lastSentId?.startsWith("new:") && justSent) {
+    rebindFrom = lastSentId;          // our new chat just got its real id
+    saveRebind({ id, from: lastSentId });
+  } else {
+    rebindFrom = id ? savedRebind(id) : null;   // some other chat, or our new chat after a reload
+  }
+  if (!id) tempId = null;             // back to a new chat: next message gets a fresh temporary id
+  if (!wasNew || !rebindFrom) sentLines.clear();   // another chat (not our new chat that just got its id)
+}
+
+function nextConversation() {
+  watchUrl();
+  if (urlId) {
+    return { conversation_id: urlId, previous_conversation_id: rebindFrom };
+  }
+  tempId ??= "new:" + crypto.randomUUID();
+  return { conversation_id: tempId, previous_conversation_id: null };
+}
+
+// Until the second message moves the tokens to the real id, the agent still keeps them under the temporary one.
+function restoreConversation() {
+  watchUrl();
+  return urlId ? { conversation_id: rebindFrom ?? urlId } : null;   // no id: the agent picks the scope from the tokens
+}
+
+if (SITE) setInterval(watchUrl, 1000);   // notice the moment the site gives a new chat its id
+
+function markSent(conv) {
+  lastSentId = conv.conversation_id;
+  if (rebindFrom) saveRebind(null);
+  rebindFrom = null;                  // reported once
+}
+
+// Called only after resend() succeeded. The site gives a new chat its real id after the message is
+// really sent, so the rebind window must start here, not when the scan starts (a long scan plus
+// employee approval could otherwise use up the window). A failed send never gets here.
+function markDelivered() {
+  lastSentAt = Date.now();
+}
+
+let busy = false;    // a message is being scanned right now
+let bypass = false;  // the next send is ours, let it through
+
+// ---------------------------------------------------------------- status badge
+function setBadge(text, color) {
+  const show = () => {
+    let b = document.getElementById("ag-badge");
+    if (!b) {
+      b = document.createElement("div");
+      b.id = "ag-badge";
+      b.style.cssText =
+        "position:fixed;bottom:12px;left:12px;z-index:2147483647;padding:6px 10px;" +
+        "border-radius:6px;font:13px sans-serif;color:#fff;direction:rtl;pointer-events:none";
+      document.body.appendChild(b);
+    }
+    b.textContent = "AgentGuard: " + text;
+    b.style.background = { green: "#1a7f37", amber: "#b26b00", red: "#c62828" }[color] || "#444";
+  };
+  document.body ? show() : document.addEventListener("DOMContentLoaded", show, { once: true });
+}
+
+// ---------------------------------------------------------------- page helpers
+function getText(el) {
+  if (!el) return "";
+  return el.value ?? el.innerText ?? "";
+}
+
+function boxFrom(el) {
+  if (!el?.closest) return null;
+  return el.closest(SITE.box) || el.closest(AG_GENERIC_BOX);
+}
+
+const visible = (el) => !!el && el.getClientRects().length > 0;
+
+// The site's own selector may be stale. A click on our own button also takes the focus away from the box, so the focused
+// element is not enough: look for a visible text box inside a form (the message box), the last one on the page.
+function findBox() {
+  return document.querySelector(SITE.box)
+    || [...document.querySelectorAll("form")].flatMap((f) => [...f.querySelectorAll(AG_GENERIC_BOX)]).filter(visible).pop()
+    || boxFrom(document.activeElement);
+}
+
+// The site's send button, or (stale selector) the one that looks like it in the form of a text box.
+function sendButtonFrom(el) {
+  const known = el?.closest?.(SITE.send);
+  if (known) return known;
+  const btn = el?.closest?.(AG_GENERIC_SEND);
+  return btn?.closest("form")?.querySelector(AG_GENERIC_BOX) ? btn : null;
+}
+
+function findSendButton(box) {
+  return document.querySelector(SITE.send)
+    || [...(box?.closest("form")?.querySelectorAll(AG_GENERIC_SEND) || [])].filter(visible).pop() || null;
+}
+
+// The box that belongs to a send button: the one in the same form (an "edit message" box is not the
+// main one), else the site's box, else the focused one.
+function boxForButton(btn) {
+  const form = btn.closest("form");
+  return form?.querySelector(SITE.box) || form?.querySelector(AG_GENERIC_BOX) || findBox();
+}
+
+function replaceText(box, text) {
+  box.focus();
+  if (box.tagName === "TEXTAREA") {
+    box.select();
+  } else {
+    document.execCommand("selectAll");
+  }
+  document.execCommand("insertText", false, text);
+}
+
+// The site enables its send button only after it registered the attachment.
+async function waitForSendButton(box) {
+  for (let i = 0; i < 40; i++) {
+    const btn = findSendButton(box);
+    if (btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true") return btn;
+    await sleep(250);
+  }
+  return null;
+}
+
+async function resend(box, hasText) {
+  bypass = true;
+  try {
+    await sleep(100);
+    const form = box.closest("form");
+    if (hasText && SITE.resend === "form" && form) {
+      form.requestSubmit();
+      await sleep(500);
+      if (!norm(getText(box))) return;          // box emptied -> the site sent it
+      log("requestSubmit did not send, clicking the send button");
+    }
+    const btn = await waitForSendButton(box);
+    if (!btn) throw new Error("send button not found or still disabled");
+    btn.click();
+    await sleep(100);
+  } finally {
+    bypass = false;
+  }
+}
+
+const APP_LABEL = { chatgpt: "ChatGPT", claude: "Claude", gemini: "Gemini" };
+
+// Files the agent cannot scan (type outside the contract, or an image) are not blocked.
+// The user is told, and must approve explicitly before they go to the AI as they are.
+function confirmUnscanned(unscanned) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement("div");
+    overlay.id = "ag-confirm";
+    overlay.setAttribute("role", "alertdialog");
+    overlay.style.cssText =
+      "position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.5);display:flex;" +
+      "align-items:center;justify-content:center;direction:rtl;font:15px sans-serif";
+
+    const card = document.createElement("div");
+    card.style.cssText =
+      "background:#fff;color:#222;border-radius:10px;padding:20px 24px;max-width:460px;" +
+      "width:calc(100vw - 48px);box-shadow:0 8px 30px rgba(0,0,0,.35)";
+
+    const title = document.createElement("div");
+    title.textContent = unscanned.length === 1
+      ? "קובץ אחד לא נבדק על ידי AgentGuard"
+      : `${unscanned.length} קבצים לא נבדקו על ידי AgentGuard`;
+    title.style.cssText = "font-weight:700;font-size:17px;margin-bottom:8px;color:#b26b00";
+
+    const body = document.createElement("div");
+    body.textContent =
+      "סוג הקובץ אינו נתמך בבדיקה, ולכן לא זוהה בו מידע רגיש. " +
+      `אם תאשרו, הוא יישלח ל-${APP_LABEL[SITE.app] || "כלי ה-AI"} כמו שהוא, בלי שינוי.`;
+    body.style.cssText = "margin-bottom:10px;line-height:1.5";
+
+    const list = document.createElement("ul");
+    list.style.cssText = "margin:0 0 14px;padding-inline-start:20px;max-height:140px;overflow:auto";
+    for (const f of unscanned) {
+      const li = document.createElement("li");
+      li.textContent = f.name;
+      li.style.cssText = "direction:ltr;text-align:right;word-break:break-all";
+      list.appendChild(li);
+    }
+
+    const buttons = document.createElement("div");
+    buttons.style.cssText = "display:flex;gap:10px;justify-content:flex-start";
+    const mk = (label, css) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.style.cssText = "border:0;border-radius:8px;padding:8px 16px;cursor:pointer;font:inherit;" + css;
+      return b;
+    };
+    const cancel = mk("בטל שליחה", "background:#1a7f37;color:#fff");     // the safe choice is the default
+    const send = mk("שלח בכל זאת", "background:#eee;color:#222");
+
+    const done = (answer) => {
+      document.removeEventListener("keydown", onKey, true);
+      overlay.remove();
+      resolve(answer);
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); done(false); }
+    };
+    document.addEventListener("keydown", onKey, true);
+    cancel.addEventListener("click", () => done(false));
+    send.addEventListener("click", () => done(true));
+    overlay.addEventListener("click", (ev) => { if (ev.target === overlay) done(false); });
+
+    buttons.append(cancel, send);
+    card.append(title, body, list, buttons);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+    cancel.focus();
+  });
+}
+
+const STAGE_LABEL = {
+  receiving: "מעביר לבדיקה...",
+  scanning: "בודק את הטקסט והקבצים...",
+  waiting_for_employee: "ממתין לאישור שלך...",
+  preparing: "מכין את הקבצים הנקיים...",
+};
+
+// ---------------------------------------------------------------- hold -> scan -> replace -> send
+async function intercept(e, box) {
+  if (bypass || !box) return;
+  const text = getText(box);
+  if (!norm(text) && pendingFiles.length === 0) return;
+
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (busy) return;                              // already scanning; swallow the repeat
+  busy = true;
+  const files = pendingFiles.slice();
+  log("held: text chars", norm(text).length, "files", files.length);
+  try {
+    const scannable = files.filter(isScannable);
+    const unscanned = files.filter((f) => !isScannable(f));
+
+    if (unscanned.length && !(await confirmUnscanned(unscanned))) {
+      log("user cancelled: unscanned files", unscanned.length);
+      setBadge("השליחה בוטלה; הקבצים נשארו ברשימה", "amber");
+      return;                                    // nothing was sent; the held files stay so the user can remove them
+    }
+
+    let reply = { decision: "release", text: null, files: [] };
+    if (norm(text) || scannable.length) {        // unscanned files alone never need the agent
+      setBadge("בודק את הטקסט והקבצים...", "amber");
+      try {
+        const conversation = nextConversation();
+        markSent(conversation);
+        reply = await AG_CLIENT.scan({
+          app: SITE.app,
+          conversation,
+          text: norm(text) ? text : null,         // null: files only, no message typed
+          files: scannable,
+          onProgress: (p) => setBadge(STAGE_LABEL[p.stage] || "בודק...", "amber"),
+        });
+      } catch (err) {
+        log("agent error:", err.code, err.message);
+        setBadge("הסוכן לא זמין, ההודעה לא נשלחה", "red");
+        return;
+      }
+    }
+    log("agent replied:", reply.decision, "files", reply.files.length);
+
+    if (reply.decision !== "release") {
+      dropPending(files.length);
+      setBadge("ההודעה בוטלה", "red");
+      return;
+    }
+
+    const cleanFiles = [...reply.files, ...unscanned];   // approved-as-is files travel unchanged
+    const replyText = reply.text ?? text;        // null: the agent changed no text, keep what the user typed
+    if (norm(text) || norm(replyText)) replaceText(box, replyText);   // file-only: nothing to replace
+    if (norm(getText(box)) !== norm(replyText)) {
+      log("replace failed");
+      if (norm(text)) replaceText(box, text);    // roll back: the user's own text returns
+      setBadge("החלפת הטקסט נכשלה, ההודעה לא נשלחה", "red");
+      return;
+    }
+
+    if (cleanFiles.length) {
+      const way = injectFiles(cleanFiles, "input", box);
+      if (!way) {
+        if (norm(getText(box)) !== norm(text)) replaceText(box, text);   // roll back: original text, original files still pending
+        setBadge("הקובץ הנקי לא צורף, ההודעה לא נשלחה; אפשר לנסות שוב", "red");
+        return;
+      }
+      dropPending(files.length);
+      log(`clean files attached via ${way}:`, cleanFiles.length);
+      await sleep(500);
+    }
+
+    rememberSent(replyText);
+    await resend(box, !!norm(replyText));
+    markDelivered();                             // the site got the message: start the rebind window now, not before the scan
+    log("sent: text chars", norm(replyText).length);
+    setBadge("פעיל", "green");
+  } catch (err) {
+    log("send error:", err.message);
+    setBadge("השליחה נכשלה: " + err.message, "red");
+  } finally {
+    busy = false;
+  }
+}
+
+// ---------------------------------------------------------------- files: hold locally until text and files can be sent together
+const BLOCK_IMAGES = false;         // true: refuse images outright. false: treat them like any unscanned file (warn + approve)
+const ours = new WeakSet();         // events we dispatched ourselves; let them through
+const pendingFiles = [];
+
+const names = (files) => files.map((f) => f.name);
+
+// Can the agent read this file? Images never can: there is no OCR.
+const isScannable = (file) => !file.type.startsWith("image/") && !!AG_CLIENT.fileType(file);
+
+function toDataTransfer(files) {
+  const dt = new DataTransfer();
+  files.forEach((f) => dt.items.add(f));
+  return dt;
+}
+
+function dropPending(count) {
+  pendingFiles.splice(0, count);
+  renderChips();
+}
+
+// Our own list of held files, so the user sees them and can remove one with the x.
+function renderChips() {
+  let bar = document.getElementById("ag-files");
+  if (!pendingFiles.length) { bar?.remove(); return; }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "ag-files";
+    bar.style.cssText =
+      "position:fixed;bottom:48px;left:12px;z-index:2147483647;display:flex;flex-direction:column;" +
+      "align-items:flex-start;gap:6px;max-width:calc(100vw - 24px);direction:rtl;font:13px sans-serif";
+    document.body.appendChild(bar);
+  }
+  const sendBtn = document.createElement("button");   // the site's own button stays disabled while the box is empty
+  sendBtn.type = "button";
+  sendBtn.textContent = "שלח בלי להוסיף פרומפט";
+  sendBtn.style.cssText = "border:0;border-radius:14px;padding:3px 12px;background:#1a7f37;color:#fff;cursor:pointer";
+  sendBtn.addEventListener("click", (ev) => {
+    const box = findBox();
+    if (box) intercept(ev, box);
+    else setBadge("תיבת הטקסט לא זוהתה, ההודעה לא נשלחה", "red");
+  });
+  bar.replaceChildren(sendBtn, ...pendingFiles.map((file) => {
+    const chip = document.createElement("span");
+    const ok = isScannable(file);
+    chip.style.cssText = ok
+      ? "background:#fff;color:#222;border:1px solid #999;border-radius:14px;padding:3px 10px"
+      : "background:#fff3cd;color:#222;border:1px solid #b26b00;border-radius:14px;padding:3px 10px";
+    chip.title = ok ? "" : "סוג קובץ שאינו נתמך: לא ייבדק, ושליחתו תדרוש אישור";
+    chip.textContent = (ok ? "📎 " : "⚠ ") + file.name + " ";
+    const x = document.createElement("button");
+    x.type = "button";
+    x.textContent = "×";
+    x.title = "הסר";
+    x.style.cssText = "border:0;background:none;cursor:pointer;font-size:15px;color:#c62828";
+    x.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (busy) return;
+      const i = pendingFiles.indexOf(file);
+      if (i >= 0) pendingFiles.splice(i, 1);
+      renderChips();
+    });
+    chip.appendChild(x);
+    return chip;
+  }));
+}
+
+function holdFiles(files) {
+  if (busy) {
+    setBadge("לא ניתן להוסיף קבצים בזמן בדיקה; יש לנסות שוב לאחר מכן", "amber");
+    return false;
+  }
+  if (BLOCK_IMAGES && files.some((f) => f.type.startsWith("image/"))) {
+    setBadge("תמונות לא נתמכות, הקובץ לא צורף", "red");
+    return false;
+  }
+  pendingFiles.push(...files);
+  renderChips();
+  const unscanned = pendingFiles.filter((f) => !isScannable(f)).length;
+  setBadge(
+    `${pendingFiles.length} קבצים ממתינים לשליחה עם הטקסט` +
+      (unscanned ? ` (${unscanned} לא ייבדקו)` : ""),
+    unscanned ? "red" : "amber",
+  );
+  return true;
+}
+
+function liveTarget(target) {
+  return target?.isConnected ? target : (findBox() || document.body);
+}
+
+function clearDragHover(target, coords) {
+  const ev = new DragEvent("dragleave", {
+    bubbles: true, composed: true, ...coords,
+  });
+  liveTarget(target).dispatchEvent(ev);
+}
+
+// Dispatch clean files through the site's configured upload path.
+function injectFiles(clean, firstWay, target, coords = {}) {
+  const order = (SITE.inject || [firstWay, "drop", "paste", "input"])
+    .filter((way, index, ways) => ways.indexOf(way) === index);
+
+  for (const way of order) {
+    if (way === "drop") {
+      const ev = new DragEvent("drop", {
+        bubbles: true, cancelable: true, composed: true, ...coords,
+        dataTransfer: toDataTransfer(clean),
+      });
+      ours.add(ev);
+      if (!liveTarget(target).dispatchEvent(ev)) return "drop";
+    } else if (way === "paste") {
+      const box = findBox();
+      if (!box) continue;
+      box.focus();
+      const ev = new ClipboardEvent("paste", {
+        bubbles: true, cancelable: true, composed: true,
+        clipboardData: toDataTransfer(clean),
+      });
+      ours.add(ev);
+      if (!box.dispatchEvent(ev)) return "paste";
+    } else if (way === "input") {
+      const input = (SITE.fileInput && document.querySelector(SITE.fileInput))
+        || document.querySelector("input[type='file']:not([accept^='image'])")
+        || document.querySelector("input[type='file']");
+      if (!input) continue;
+      input.files = toDataTransfer(clean).files;
+      const ev = new Event("change", { bubbles: true });
+      ours.add(ev);
+      input.dispatchEvent(ev);
+      return "input";
+    }
+  }
+  return null;
+}
+
+// 1) file picker (<input type=file>)
+function onFilePicked(e) {
+  const input = e.target;
+  if (input.type !== "file" || ours.has(e)) return;
+  const files = [...input.files];
+  if (!files.length) return;
+
+  e.stopImmediatePropagation();
+  input.value = "";
+  if (holdFiles(files)) log("file picked (held locally):", files.length);
+}
+
+// 2) drag and drop
+function onDrop(e) {
+  if (ours.has(e)) return;
+  const files = [...(e.dataTransfer?.files || [])];   // must be copied now, not after await
+  if (!files.length) return;
+
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const { target, clientX, clientY } = e;
+  clearDragHover(target, { clientX, clientY });
+  if (holdFiles(files)) log("file dropped (held locally):", files.length);
+}
+
+// 3) paste (Ctrl+V of a copied file or screenshot)
+function onPaste(e) {
+  if (ours.has(e)) return;
+  const files = [...(e.clipboardData?.files || [])];
+  if (!files.length) return;                  // plain text paste: not handled here
+
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (holdFiles(files)) log("file pasted (held locally):", files.length);
+}
+
+// ---------------------------------------------------------------- restore the AI's answer
+// The AI answers with tokens (PERSON_001 ...). Once the answer stops changing, the text nodes that
+// hold a token go to the agent (restore_text) and are replaced with the original values, in the page
+// only. Nothing is logged and nothing leaves the machine except to the local agent.
+const TOKEN_RE = /\b(?:PERSON|ORG|LOC|PROJECT|ID|CARD|IBAN|ACCOUNT|PHONE|EMAIL|TERM)_[0-9]{3,}\b/;   // = TOKEN_REGEX in the contracts
+const RESTORE_QUIET_MS = 1200;      // the answer is still streaming until the page is quiet this long
+let restoreTimer = null;
+let restoring = false;
+const tried = new WeakMap();      // text node -> the text we last sent for it
+
+// Editable text is never touched (the message box, an editable draft inside an answer): the site saves what changes there,
+// so the original values would leave the machine. There the employee uses the restore window.
+const EDITABLE = "[contenteditable]:not([contenteditable='false']), textarea, input";
+const USER_MESSAGE = "[data-message-author-role='user'], [data-testid='user-message'], user-query";
+const sentLines = new Set();      // lines of the messages we sent: they stay as they were sent, also when only the fallback works
+
+function rememberSent(text) {
+  for (const line of (text || "").split("\n")) if (TOKEN_RE.test(line)) sentLines.add(norm(line));
+}
+
+function tokenNodes(roots) {
+  const out = new Set();
+  for (const root of roots) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!TOKEN_RE.test(n.nodeValue) || sentLines.has(norm(n.nodeValue))) continue;
+      if (n.parentElement?.closest(`${EDITABLE}, ${USER_MESSAGE}, script, style`)) continue;
+      out.add(n);
+    }
+  }
+  return [...out];
+}
+
+function answerTextNodes() {
+  if (!SITE.answer) return [];
+  const answers = document.querySelectorAll(SITE.answer);
+  // The site changed its page and the answers are not recognised any more: look in the whole conversation area.
+  return tokenNodes(answers.length ? answers : document.querySelectorAll(AG_GENERIC_ANSWERS));
+}
+
+async function restoreAnswers() {
+  if (restoring) return;
+  restoring = true;
+  try {
+    const conversation = restoreConversation();
+    let asked = 0, replaced = 0;
+    for (const node of answerTextNodes()) {
+      const before = node.nodeValue;
+      if (tried.get(node) === before) continue;      // already asked about exactly this text
+      tried.set(node, before);
+      try {
+        const res = await AG_CLIENT.restore({ app: SITE.app, text: before, conversation });
+        asked++;
+        replaced += res.replaced;
+        if (res.replaced > 0 && node.isConnected && node.nodeValue === before) node.nodeValue = res.text;
+      } catch (err) {
+        log("restore failed:", err.code);     // the answer stays as the AI wrote it
+        return;
+      }
+    }
+    if (asked) log("restore: texts", asked, "values", replaced);     // counts only
+  } finally {
+    restoring = false;
+  }
+}
+
+function watchAnswers() {
+  if (!SITE.answer) return;
+  new MutationObserver(() => {
+    clearTimeout(restoreTimer);
+    restoreTimer = setTimeout(restoreAnswers, RESTORE_QUIET_MS);
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+}
+
+// ---------------------------------------------------------------- early detection (self-check)
+function reportStatus(ok, missing) {
+  chrome.runtime
+    .sendMessage({ type: "adapter_status", app: SITE.app, ok, missing, url: location.origin })
+    .catch(() => {});
+}
+
+function healthCheck() {
+  const start = Date.now();
+  const tick = () => {
+    if (document.querySelector(SITE.box)) {
+      log("health: ok", SITE.checked ? "" : "(selectors not checked on this site yet)");
+      setBadge(SITE.checked ? "פעיל" : "פעיל (סלקטורים לא נבדקו)", SITE.checked ? "green" : "amber");
+      reportStatus(true, []);
+      return;
+    }
+    if (Date.now() - start > HEALTH_TIMEOUT_MS) {
+      reportStatus(false, ["box"]);            // sites.js needs an update either way
+      if (findBox()) {
+        log("health: text box found only by the generic selector, not with", SITE.box);
+        setBadge("פעיל (זיהוי כללי)", "amber");
+        return;
+      }
+      log("health: BROKEN - text box not found with", SITE.box);
+      setBadge("לא מוגן באתר הזה - תיבת הטקסט לא זוהתה", "red");
+      return;
+    }
+    setTimeout(tick, 500);
+  };
+  tick();
+}
+
+// ---------------------------------------------------------------- listeners
+function main() {
+  if (!SITE) {
+    log("no adapter for", location.hostname);
+    return;
+  }
+  log("loaded for", SITE.app);
+  healthCheck();
+  watchAnswers();
+
+  // Enter (not Shift+Enter, not in the middle of typing with an IME)
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    const box = boxFrom(e.target);
+    if (box) intercept(e, box);
+  }, true);
+
+  // click on the send button
+  // Never let a send click through when we cannot find the text box: block it and say so.
+  document.addEventListener("click", (e) => {
+    const btn = sendButtonFrom(e.target);
+    if (!btn || bypass) return;
+    const box = boxForButton(btn);
+    if (!box) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setBadge("תיבת הטקסט לא זוהתה, ההודעה לא נשלחה", "red");
+      return;
+    }
+    intercept(e, box);
+  }, true);
+
+  // TODO: a form submit with no recognized text box (SITE.box / AG_GENERIC_BOX) still goes out unscanned.
+  // Not blocked on purpose: blocking every such form would break unrelated forms (search, login).
+  // Decide how to tell a chat form from other forms, then block and show the red badge like the send click.
+  // safety net: any form submit that carries a text box
+  document.addEventListener("submit", (e) => {
+    const box = e.target.querySelector?.(SITE.box) || e.target.querySelector?.(AG_GENERIC_BOX);
+    if (box) intercept(e, box);
+  }, true);
+
+  // files: held locally, sent with text to the agent, then clean copies are attached
+  document.addEventListener("change", onFilePicked, true);
+  document.addEventListener("drop", onDrop, true);
+  document.addEventListener("paste", onPaste, true);
+}
+
+main();
