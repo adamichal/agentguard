@@ -95,10 +95,13 @@ Ok "python and node found"
 
 # ---------------------------------------------------------------- 0b. desktop apps (warnings only, nothing here stops the script)
 Step "Desktop apps (Claude, ChatGPT)"
+# Package names seen on a PC that has the apps: "Claude", "OpenAI.ChatGPT-Desktop" (ChatGPT Classic) and "OpenAI.Codex" (the new ChatGPT app).
+# The capture itself watches the processes claude.exe, chatgpt.exe and "chatgpt classic.exe". An app installed some other way may be reported as
+# "not found" here although it works, so this is a hint only.
 $claudeApp  = Get-AppxPackage -Name "Claude" -ErrorAction SilentlyContinue
-$chatgptApp = Get-AppxPackage -Name "OpenAI.ChatGPT-Desktop" -ErrorAction SilentlyContinue
-if ($claudeApp)  { Ok "Claude desktop is installed" }  else { Note "Claude desktop was not found (Microsoft Store / MSIX install). Install it and sign in if you want to test it." }
-if ($chatgptApp) { Ok "ChatGPT desktop is installed" } else { Note "ChatGPT desktop was not found. Install it and sign in if you want to test it." }
+$chatgptApp = @("OpenAI.ChatGPT-Desktop", "OpenAI.Codex") | ForEach-Object { Get-AppxPackage -Name $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
+if ($claudeApp)  { Ok "Claude desktop is installed" }  else { Note "Claude desktop was not found by package name. Ignore this if it is installed another way; otherwise install it and sign in." }
+if ($chatgptApp) { Ok "ChatGPT desktop is installed ($($chatgptApp.Name))" } else { Note "ChatGPT desktop was not found by package name. Ignore this if it is installed another way; otherwise install it and sign in." }
 $wv2 = (Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv
 if (-not $wv2) { $wv2 = (Get-ItemProperty "HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv }
 if ($wv2) { Ok "WebView2 runtime $wv2 (the approval window needs it)" }
@@ -173,13 +176,16 @@ if ($installed.Count -gt 0) {
     foreach ($p in $installed) { Stop-Tree $p.Id }
     foreach ($p in @(Get-Process -Name "agentguard-relay" -ErrorAction SilentlyContinue)) { Stop-Tree $p.Id }
     Start-Sleep 2
-    Ok "the installed AgentGuard was stopped (it starts again at your next login unless you uninstall it)"
+    if ($SkipExtension) { Ok "the installed AgentGuard was stopped (it starts again at your next login)" }
+    else { Ok "the installed AgentGuard was stopped. This run also replaces its browser link and removes its autostart; run AgentGuard-Setup.exe again to restore them" }
   } else {
     Fail "An INSTALLED AgentGuard is running (agentguard-agent.exe) and only one agent can run per user. Quit it from the tray, or run: .\start.ps1 -StopInstalled"
   }
 }
-if (@(Get-AgentProcs).Count -gt 0) { Ok "already running (only one copy is allowed)" }
+$startedAgent = $false
+if (@(Get-AgentProcs).Count -gt 0) { Ok "already running (only one copy is allowed)"; Note "it was not started by this run, so desktop capture was not checked. Look for the green tray icon." }
 else {
+  $startedAgent = $true
   $agentArgs = @("-m", "agent"); if ($Mock) { $agentArgs += "--mock" }
   $null = Start-Logged "agent" $Py $agentArgs $Root
   Start-Sleep 6
@@ -187,13 +193,15 @@ else {
   Ok ("running " + $(if ($Mock) { "(mock detector)" } else { "(full detector)" }) + ". Look for the green tray icon.")
 }
 # desktop capture runs inside the agent: confirm it came up (the agent logs "desktop capture: running")
-$captureUp = $false
-for ($i = 0; $i -lt 20 -and -not $captureUp; $i++) {
+if ($startedAgent) {
+  $captureUp = $false
   $errLog = Join-Path $RunDir "agent.err.log"
-  if ((Test-Path $errLog) -and (Select-String -Path $errLog -Pattern "desktop capture: running" -Quiet)) { $captureUp = $true } else { Start-Sleep 1 }
+  for ($i = 0; $i -lt 20 -and -not $captureUp; $i++) {
+    if ((Test-Path $errLog) -and (Select-String -Path $errLog -Pattern "desktop capture: running" -Quiet)) { $captureUp = $true } else { Start-Sleep 1 }
+  }
+  if ($captureUp) { Ok "desktop capture is running (Claude and ChatGPT desktop apps are watched)" }
+  else { Note "desktop capture did not report 'running' yet. If the tray icon is red, quit from the tray and run the script again. Log: $errLog" }
 }
-if ($captureUp) { Ok "desktop capture is running (Claude and ChatGPT desktop apps are watched)" }
-else { Note "desktop capture did not report 'running' yet. If the tray icon is red, quit from the tray and run the script again. Log: $errLog" }
 
 # ---------------------------------------------------------------- 6. extension host
 if (-not $SkipExtension) {

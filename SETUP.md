@@ -180,6 +180,12 @@ On the other PC (it needs only the desktop apps, not Python or Git):
 
 **Dev run and installed copy cannot run together.** Stop one before using the other (`.\start.ps1 -Stop` / `-StopInstalled`).
 
+**What a dev run changes in an installed copy.** `-StopInstalled` only quits it. But a normal `start.ps1` run (without `-SkipExtension`) also runs
+`agent register --dev`, which points the Chrome and Edge native host at the **source** agent, and (without `-Autostart`) removes the installed
+copy's autostart value. To get the installed setup back, run `AgentGuard-Setup.exe` again, or run
+`& "$env:LOCALAPPDATA\AgentGuard\app\agentguard-agent.exe" register --extension-id ddkadcfaffefijndpiicnpejjahjnkik --install-dir "$env:LOCALAPPDATA\AgentGuard\app" --relay "$env:LOCALAPPDATA\AgentGuard\app\agentguard-relay.exe"`.
+`start.ps1 -SkipExtension` leaves all of that alone.
+
 ---
 
 ## Part 8: known limits (say them out loud in a demo)
@@ -196,7 +202,8 @@ On the other PC (it needs only the desktop apps, not Python or Git):
 | **One mapping per desktop app** | All chats in one app share tokens. |
 | **Clean copies stay 24 hours** in `%LOCALAPPDATA%\AgentGuard\clean` | A file re-attached after that is scanned again. |
 | **Unsigned installer** | SmartScreen warning. |
-| **Browser** | The extension does not restore answers automatically (use the tray panel). A form submit with no recognized text box is not blocked. |
+| **Browser: restoring answers** | The extension now asks the agent to restore answers on the page itself (PR #33: the first answer of a new chat, a page reload, and a fallback when the site's answer selector is stale). **It has not been confirmed on the live ChatGPT and Claude pages yet**, and text inside an editable element (for example an email card) deliberately keeps its tokens. Use the tray panel as the fallback. In the desktop apps restoring is always manual. |
+| **Browser: text box or send button not recognized** | The extension now falls back to finding them when the site's selectors are stale (PR #33), but this is a safety net, not a fix for the selectors, and it is not confirmed live. If a message ever goes out without the approval window, treat the site's selectors in `extension/sites.js` as out of date. |
 
 More: `agent\KNOWN_GAPS.md`, `agent\desktop\DECISION.md`, test log `agent\TESTING.md`.
 
