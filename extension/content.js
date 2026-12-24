@@ -24,6 +24,24 @@ let lastSentAt = 0;
 let rebindFrom = null;   // temporary id waiting to be reported with the real one
 let urlId = null;        // the id currently in the URL (null on a new chat)
 
+// The temporary id also survives a page reload (this tab only, ids only): without it the first answer could not be restored
+// after a reload, and the second message would start the tokens again.
+const REBIND_KEY = "ag-rebind";
+
+function savedRebind(id) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(REBIND_KEY));
+    return saved?.id === id && saved.from?.startsWith("new:") ? saved.from : null;
+  } catch { return null; }
+}
+
+function saveRebind(value) {
+  try {
+    if (value) sessionStorage.setItem(REBIND_KEY, JSON.stringify(value));
+    else sessionStorage.removeItem(REBIND_KEY);
+  } catch { /* storage blocked: only the reload case is lost */ }
+}
+
 function idFromUrl() {
   const m = SITE.conversation && location.pathname.match(SITE.conversation);
   return m ? m[1] : null;
@@ -34,12 +52,15 @@ function watchUrl() {
   if (id === urlId) return;
   const wasNew = urlId === null;
   urlId = id;
-  if (id && wasNew && lastSentId?.startsWith("new:") && Date.now() - lastSentAt < REBIND_WINDOW_MS) {
+  const justSent = bypass || Date.now() - lastSentAt < REBIND_WINDOW_MS;   // bypass: the URL can change while resend() still runs
+  if (id && wasNew && lastSentId?.startsWith("new:") && justSent) {
     rebindFrom = lastSentId;          // our new chat just got its real id
+    saveRebind({ id, from: lastSentId });
   } else {
-    rebindFrom = null;                // the user opened some other chat
+    rebindFrom = id ? savedRebind(id) : null;   // some other chat, or our new chat after a reload
   }
   if (!id) tempId = null;             // back to a new chat: next message gets a fresh temporary id
+  if (!wasNew || !rebindFrom) sentLines.clear();   // another chat (not our new chat that just got its id)
 }
 
 function nextConversation() {
@@ -51,10 +72,17 @@ function nextConversation() {
   return { conversation_id: tempId, previous_conversation_id: null };
 }
 
+// Until the second message moves the tokens to the real id, the agent still keeps them under the temporary one.
+function restoreConversation() {
+  watchUrl();
+  return urlId ? { conversation_id: rebindFrom ?? urlId } : null;   // no id: the agent picks the scope from the tokens
+}
+
 if (SITE) setInterval(watchUrl, 1000);   // notice the moment the site gives a new chat its id
 
 function markSent(conv) {
   lastSentId = conv.conversation_id;
+  if (rebindFrom) saveRebind(null);
   rebindFrom = null;                  // reported once
 }
 
@@ -97,8 +125,27 @@ function boxFrom(el) {
   return el.closest(SITE.box) || el.closest(AG_GENERIC_BOX);
 }
 
+const visible = (el) => !!el && el.getClientRects().length > 0;
+
+// The site's own selector may be stale. A click on our own button also takes the focus away from the box, so the focused
+// element is not enough: look for a visible text box inside a form (the message box), the last one on the page.
 function findBox() {
-  return document.querySelector(SITE.box) || boxFrom(document.activeElement);
+  return document.querySelector(SITE.box)
+    || [...document.querySelectorAll("form")].flatMap((f) => [...f.querySelectorAll(AG_GENERIC_BOX)]).filter(visible).pop()
+    || boxFrom(document.activeElement);
+}
+
+// The site's send button, or (stale selector) the one that looks like it in the form of a text box.
+function sendButtonFrom(el) {
+  const known = el?.closest?.(SITE.send);
+  if (known) return known;
+  const btn = el?.closest?.(AG_GENERIC_SEND);
+  return btn?.closest("form")?.querySelector(AG_GENERIC_BOX) ? btn : null;
+}
+
+function findSendButton(box) {
+  return document.querySelector(SITE.send)
+    || [...(box?.closest("form")?.querySelectorAll(AG_GENERIC_SEND) || [])].filter(visible).pop() || null;
 }
 
 // The box that belongs to a send button: the one in the same form (an "edit message" box is not the
@@ -119,9 +166,9 @@ function replaceText(box, text) {
 }
 
 // The site enables its send button only after it registered the attachment.
-async function waitForSendButton() {
+async function waitForSendButton(box) {
   for (let i = 0; i < 40; i++) {
-    const btn = document.querySelector(SITE.send);
+    const btn = findSendButton(box);
     if (btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true") return btn;
     await sleep(250);
   }
@@ -139,7 +186,7 @@ async function resend(box, hasText) {
       if (!norm(getText(box))) return;          // box emptied -> the site sent it
       log("requestSubmit did not send, clicking the send button");
     }
-    const btn = await waitForSendButton();
+    const btn = await waitForSendButton(box);
     if (!btn) throw new Error("send button not found or still disabled");
     btn.click();
     await sleep(100);
@@ -298,6 +345,7 @@ async function intercept(e, box) {
       await sleep(500);
     }
 
+    rememberSent(replyText);
     await resend(box, !!norm(replyText));
     markDelivered();                             // the site got the message: start the rebind window now, not before the scan
     log("sent: text chars", norm(replyText).length);
@@ -492,35 +540,57 @@ let restoreTimer = null;
 let restoring = false;
 const tried = new WeakMap();      // text node -> the text we last sent for it
 
-function answerTextNodes() {
-  if (!SITE.answer) return [];
-  const out = [];
-  for (const root of document.querySelectorAll(SITE.answer)) {
+// Editable text is never touched (the message box, an editable draft inside an answer): the site saves what changes there,
+// so the original values would leave the machine. There the employee uses the restore window.
+const EDITABLE = "[contenteditable]:not([contenteditable='false']), textarea, input";
+const USER_MESSAGE = "[data-message-author-role='user'], [data-testid='user-message'], user-query";
+const sentLines = new Set();      // lines of the messages we sent: they stay as they were sent, also when only the fallback works
+
+function rememberSent(text) {
+  for (const line of (text || "").split("\n")) if (TOKEN_RE.test(line)) sentLines.add(norm(line));
+}
+
+function tokenNodes(roots) {
+  const out = new Set();
+  for (const root of roots) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (TOKEN_RE.test(n.nodeValue)) out.push(n);
+      if (!TOKEN_RE.test(n.nodeValue) || sentLines.has(norm(n.nodeValue))) continue;
+      if (n.parentElement?.closest(`${EDITABLE}, ${USER_MESSAGE}, script, style`)) continue;
+      out.add(n);
     }
   }
-  return out;
+  return [...out];
+}
+
+function answerTextNodes() {
+  if (!SITE.answer) return [];
+  const answers = document.querySelectorAll(SITE.answer);
+  // The site changed its page and the answers are not recognised any more: look in the whole conversation area.
+  return tokenNodes(answers.length ? answers : document.querySelectorAll(AG_GENERIC_ANSWERS));
 }
 
 async function restoreAnswers() {
   if (restoring) return;
   restoring = true;
   try {
-    const conversation = urlId ? { conversation_id: urlId } : null;   // no id: the agent picks the scope from the tokens
+    const conversation = restoreConversation();
+    let asked = 0, replaced = 0;
     for (const node of answerTextNodes()) {
       const before = node.nodeValue;
       if (tried.get(node) === before) continue;      // already asked about exactly this text
       tried.set(node, before);
       try {
         const res = await AG_CLIENT.restore({ app: SITE.app, text: before, conversation });
+        asked++;
+        replaced += res.replaced;
         if (res.replaced > 0 && node.isConnected && node.nodeValue === before) node.nodeValue = res.text;
       } catch (err) {
         log("restore failed:", err.code);     // the answer stays as the AI wrote it
         return;
       }
     }
+    if (asked) log("restore: texts", asked, "values", replaced);     // counts only
   } finally {
     restoring = false;
   }
@@ -551,9 +621,14 @@ function healthCheck() {
       return;
     }
     if (Date.now() - start > HEALTH_TIMEOUT_MS) {
+      reportStatus(false, ["box"]);            // sites.js needs an update either way
+      if (findBox()) {
+        log("health: text box found only by the generic selector, not with", SITE.box);
+        setBadge("פעיל (זיהוי כללי)", "amber");
+        return;
+      }
       log("health: BROKEN - text box not found with", SITE.box);
       setBadge("לא מוגן באתר הזה - תיבת הטקסט לא זוהתה", "red");
-      reportStatus(false, ["box"]);
       return;
     }
     setTimeout(tick, 500);
@@ -581,7 +656,7 @@ function main() {
   // click on the send button
   // Never let a send click through when we cannot find the text box: block it and say so.
   document.addEventListener("click", (e) => {
-    const btn = e.target.closest?.(SITE.send);
+    const btn = sendButtonFrom(e.target);
     if (!btn || bypass) return;
     const box = boxForButton(btn);
     if (!box) {
