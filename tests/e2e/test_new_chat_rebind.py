@@ -54,3 +54,13 @@ def test_without_the_field_the_new_chat_starts_again(tmp_path):
     send(session, out, "1", f"id {VALID_ID}", "new:5f0c")
     second = send(session, out, "2", f"id {OTHER_ID}", "c-123")            # old extension: no previous id
     assert second["text"] == "id ID_001"
+
+
+def test_first_answer_of_a_new_chat_is_restored_with_the_temporary_id(tmp_path):
+    """Before the second message the tokens are still under "new:<uuid>": the extension must ask with that id."""
+    svc, _ = make_service(tmp_path)
+    out = []
+    session = NmSession(svc, out.append, heartbeat_seconds=5)
+    send(session, out, "1", f"id {VALID_ID}", "new:5f0c")
+    assert svc.restore("ID_001", "claude", "c-123") == ("ID_001", 0)          # the real id knows nothing yet
+    assert svc.restore("ID_001", "claude", "new:5f0c") == (VALID_ID, 1)
