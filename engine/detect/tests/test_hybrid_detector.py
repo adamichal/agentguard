@@ -144,6 +144,20 @@ def test_structured_hebrew_and_english():
     assert ("PHONE", "+972-3-5551234") in got
 
 
+@pytest.mark.parametrize("text, value, cat", [
+    ("הלקוח 123456782 ביקש עדכון", "123456782", "NATIONAL_ID"),            # no ID word at all
+    ("החברה 514298728 זכתה במכרז", "514298728", "NATIONAL_ID"),            # company number: same check digit
+    ("תתקשרי אליו 0501111111 מחר", "0501111111", "PHONE"),
+    ("הטלפון 052-7654321", "052-7654321", "PHONE"),
+])
+def test_ids_and_phones_are_found_by_their_shape_not_by_a_word_before_them(text, value, cat):
+    assert (cat, value) in _cats(text), _cats(text)
+
+
+def test_a_wrong_check_digit_is_not_an_id_even_after_the_id_word():
+    assert not [g for g in _cats('ת"ז 123456789') if g[0] == "NATIONAL_ID"]
+
+
 def test_invalid_id_and_plain_numbers_are_not_flagged():
     got = _cats("הזמנה מספר 123456789 נשלחה. סעיף 4: תקופה של שנה אחת. בשנת 2025 היו 350 עובדים.")
     assert not [g for g in got if g[0] in ("NATIONAL_ID", "CREDIT_CARD", "PHONE", "AMOUNT")], got

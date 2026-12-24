@@ -11,6 +11,8 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 import mimetypes
@@ -22,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from agentguard_contracts import (
-    ErrorInfo, FileType, Job, JobFile, JobResult, WorkerDecision,
+    TOKEN_REGEX, ErrorInfo, FileType, Job, JobFile, JobResult, WorkerDecision,
 )
 from agentguard_contracts.interfaces import Engine, EventReporter
 from pydantic import ValidationError
@@ -44,6 +46,28 @@ _SUFFIX_TYPES = {".pdf": FileType.PDF, ".docx": FileType.DOCX, ".xlsx": FileType
 
 
 log = logging.getLogger(__name__)
+
+
+_PLACEHOLDER_RE = re.compile(rf"\b{TOKEN_REGEX}\b")
+TOKEN_NOTE = ("[AgentGuard: {examples} are placeholders for details hidden for privacy (a person, a company, an ID, "
+              "a phone...). Treat each one as the detail it stands for, write it exactly as it appears, and do not "
+              "guess or invent the real values.]")
+
+
+def token_note_on() -> bool:
+    """Off by default (24.12): the note changes the text the user sends. AGENTGUARD_TOKEN_NOTE=1 turns it on."""
+    return os.environ.get("AGENTGUARD_TOKEN_NOTE", "").strip().lower() in ("1", "true", "on", "yes")
+
+
+def with_token_note(text: str | None) -> str | None:
+    """Append one short note for the AI when the text carries placeholders: without it the AI may treat PERSON_001 as
+    a real name, or change its spelling (Person 1, PERSON-001), and then the answer cannot be restored."""
+    if not text or not token_note_on():
+        return text
+    found = list(dict.fromkeys(_PLACEHOLDER_RE.findall(text)))
+    if not found or "[AgentGuard:" in text:
+        return text
+    return text + "\n\n" + TOKEN_NOTE.format(examples=", ".join(found[:3]))
 
 
 def conversation_for(app: str, conversation_id: str | None) -> str | None:
@@ -265,7 +289,7 @@ class AgentService:
             out = [OutFile(o.name, mimetypes.guess_type(o.name)[0] or "application/octet-stream",
                            by_id[o.file_id].file_type, Path(o.path).read_bytes()) for o in result.files]
             text_out = None if text is None else (result.text if result.text is not None else text)
-            return NmOutcome("release", text=text_out, files=out, job_id=job_id)
+            return NmOutcome("release", text=with_token_note(text_out), files=out, job_id=job_id)
         except RequestCancelled:
             return NmOutcome("cancel", text=text, job_id=job_id)
         except Exception as exc:  # noqa: BLE001
@@ -369,7 +393,7 @@ class AgentService:
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(o.path, dest)
                     out_files.append(D.DesktopFile(path=str(dest)))
-            return D.DesktopScanResponse(req_id=req.req_id, decision="release", text=result.text,
+            return D.DesktopScanResponse(req_id=req.req_id, decision="release", text=with_token_note(result.text),
                                          files=out_files, job_id=job_id)
         except Exception as exc:  # noqa: BLE001
             return P.error(req.req_id, "internal", f"{type(exc).__name__} in the agent")
@@ -430,7 +454,7 @@ class AgentService:
             files.append(P.AgentFile(name=out.name, mime=mimetypes.guess_type(out.name)[0] or
                                      "application/octet-stream", size=len(raw),
                                      data_b64=base64.b64encode(raw).decode("ascii")))
-        resp = P.ScanResponse(req_id=req.req_id, decision="release", text=result.text or "",
+        resp = P.ScanResponse(req_id=req.req_id, decision="release", text=with_token_note(result.text) or "",
                               files=files, job_id=job_id)
         if len(json.dumps(resp.model_dump(), ensure_ascii=False).encode("utf-8")) > P.SAFE_RESPONSE_BYTES:
             # Chrome drops host messages over 1 MB; fail safe instead of sending a broken reply

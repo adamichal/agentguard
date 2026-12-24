@@ -202,6 +202,16 @@ def test_a_chat_that_knows_its_tokens_is_not_mixed_with_another_chat(home, svc):
     assert text.startswith("000000018") and n == 1                             # no fallback to c1 for ID_002
 
 
+def test_the_ai_gets_one_note_about_the_placeholders_when_it_is_turned_on(home, svc, monkeypatch):
+    off = svc.scan_for_nm("chatgpt", f"ת\"ז {VALID_ID}", [], conversation_id="c8")
+    assert "[AgentGuard:" not in off.text                                # off by default: the text is unchanged
+    monkeypatch.setenv("AGENTGUARD_TOKEN_NOTE", "1")
+    out = svc.scan_for_nm("chatgpt", f"ת\"ז {VALID_ID}", [], conversation_id="c9")
+    assert VALID_ID not in out.text and out.text.count("[AgentGuard:") == 1 and "ID_001" in out.text.split("\n")[0]
+    clean = svc.scan_for_nm("chatgpt", "שלום, מה שלומך?", [], conversation_id="c9")
+    assert "[AgentGuard:" not in (clean.text or "")                     # nothing hidden: no note
+
+
 def test_mapping_survives_an_agent_restart(home):
     svc1, _ = make_service(home)
     a = svc1.scan_for_nm("claude", f"ת\"ז {VALID_ID}", [], conversation_id="c1")

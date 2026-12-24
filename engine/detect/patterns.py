@@ -166,7 +166,10 @@ def find_structured(text: str) -> list[RawHit]:
         context = _near(text, s, e, ID_CONTEXT)
         if israeli_id_valid(digits):
             if len(digits) == 9:
-                conf = 0.97 if context else 0.85
+                # 9 digits with a valid Israeli check digit are an ID (or a company number: same check digit), with or
+                # without an "ID" word near them, so above the default threshold either way. A number whose check digit
+                # is wrong stays unmasked even after "ת"ז": only what can really be an ID is masked.
+                conf = 0.97 if context else 0.92
             elif context:
                 conf = 0.9
             else:

@@ -534,7 +534,9 @@ function onPaste(e) {
 // The AI answers with tokens (PERSON_001 ...). Once the answer stops changing, the text nodes that
 // hold a token go to the agent (restore_text) and are replaced with the original values, in the page
 // only. Nothing is logged and nothing leaves the machine except to the local agent.
-const TOKEN_RE = /\b(?:PERSON|ORG|LOC|PROJECT|ID|CARD|IBAN|ACCOUNT|PHONE|EMAIL|TERM)_[0-9]{3,}\b/;   // = TOKEN_REGEX in the contracts
+// = TOKEN_REGEX in the contracts, plus the spellings the vault also restores: any letter case, PERSON\_001 (Markdown),
+// PERSON 001 / PERSON-001, and a Hebrew prefix right before it (לPERSON_001).
+const TOKEN_RE = /(?<![A-Za-z0-9])(?:PERSON|ORG|LOC|PROJECT|ID|CARD|IBAN|ACCOUNT|PHONE|EMAIL|TERM)(?:\\?_|[ \u00a0-])[0-9]{3,}(?![0-9])/i;
 const RESTORE_QUIET_MS = 1200;      // the answer is still streaming until the page is quiet this long
 let restoreTimer = null;
 let restoring = false;

@@ -58,6 +58,14 @@ def test_restore_api_returns_plain_dict_for_pywebview(vault):
     assert out == {"text": "שלום לישראל ישראלי, ו-PERSON_999", "replaced": 1, "unknown_tokens": ["PERSON_999"]}
 
 
+def test_restore_accepts_a_space_or_a_hyphen_instead_of_the_underscore(vault):
+    vault.pseudonym("ישראל ישראלי", Category.PERSON, "s")
+    r = vault.restore("PERSON 001, Person-001 ול-PERSON 001.", "s")
+    assert r.text == "ישראל ישראלי, ישראל ישראלי ול-ישראל ישראלי." and r.replaced == 3
+    r = vault.restore("ID 123456 and PHONE-12", "s")                     # not tokens of this vault / too short
+    assert r.text == "ID 123456 and PHONE-12" and r.replaced == 0
+
+
 def test_restore_accepts_escaped_and_lower_case_tokens(vault):
     vault.pseudonym("ישראל ישראלי", Category.PERSON, "s")
     vault.pseudonym("123456782", Category.NATIONAL_ID, "s")
