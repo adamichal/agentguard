@@ -60,6 +60,7 @@ function watchUrl() {
     rebindFrom = id ? savedRebind(id) : null;   // some other chat, or our new chat after a reload
   }
   if (!id) tempId = null;             // back to a new chat: next message gets a fresh temporary id
+  if (!wasNew || !rebindFrom) sentLines.clear();   // another chat (not our new chat that just got its id)
 }
 
 function nextConversation() {
@@ -124,8 +125,27 @@ function boxFrom(el) {
   return el.closest(SITE.box) || el.closest(AG_GENERIC_BOX);
 }
 
+const visible = (el) => !!el && el.getClientRects().length > 0;
+
+// The site's own selector may be stale. A click on our own button also takes the focus away from the box, so the focused
+// element is not enough: look for a visible text box inside a form (the message box), the last one on the page.
 function findBox() {
-  return document.querySelector(SITE.box) || boxFrom(document.activeElement);
+  return document.querySelector(SITE.box)
+    || [...document.querySelectorAll("form")].flatMap((f) => [...f.querySelectorAll(AG_GENERIC_BOX)]).filter(visible).pop()
+    || boxFrom(document.activeElement);
+}
+
+// The site's send button, or (stale selector) the one that looks like it in the form of a text box.
+function sendButtonFrom(el) {
+  const known = el?.closest?.(SITE.send);
+  if (known) return known;
+  const btn = el?.closest?.(AG_GENERIC_SEND);
+  return btn?.closest("form")?.querySelector(AG_GENERIC_BOX) ? btn : null;
+}
+
+function findSendButton(box) {
+  return document.querySelector(SITE.send)
+    || [...(box?.closest("form")?.querySelectorAll(AG_GENERIC_SEND) || [])].filter(visible).pop() || null;
 }
 
 // The box that belongs to a send button: the one in the same form (an "edit message" box is not the
@@ -146,9 +166,9 @@ function replaceText(box, text) {
 }
 
 // The site enables its send button only after it registered the attachment.
-async function waitForSendButton() {
+async function waitForSendButton(box) {
   for (let i = 0; i < 40; i++) {
-    const btn = document.querySelector(SITE.send);
+    const btn = findSendButton(box);
     if (btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true") return btn;
     await sleep(250);
   }
@@ -166,7 +186,7 @@ async function resend(box, hasText) {
       if (!norm(getText(box))) return;          // box emptied -> the site sent it
       log("requestSubmit did not send, clicking the send button");
     }
-    const btn = await waitForSendButton();
+    const btn = await waitForSendButton(box);
     if (!btn) throw new Error("send button not found or still disabled");
     btn.click();
     await sleep(100);
@@ -524,7 +544,7 @@ const tried = new WeakMap();      // text node -> the text we last sent for it
 // so the original values would leave the machine. There the employee uses the restore window.
 const EDITABLE = "[contenteditable]:not([contenteditable='false']), textarea, input";
 const USER_MESSAGE = "[data-message-author-role='user'], [data-testid='user-message'], user-query";
-let sentLines = new Set();        // lines of the messages we sent: they stay as they were sent, also when only the fallback works
+const sentLines = new Set();      // lines of the messages we sent: they stay as they were sent, also when only the fallback works
 
 function rememberSent(text) {
   for (const line of (text || "").split("\n")) if (TOKEN_RE.test(line)) sentLines.add(norm(line));
@@ -545,9 +565,9 @@ function tokenNodes(roots) {
 
 function answerTextNodes() {
   if (!SITE.answer) return [];
-  const nodes = tokenNodes(document.querySelectorAll(SITE.answer));
-  // The site may have changed its page so that answers are not recognised any more: look in the whole conversation area.
-  return nodes.length ? nodes : tokenNodes(document.querySelectorAll(AG_GENERIC_ANSWERS));
+  const answers = document.querySelectorAll(SITE.answer);
+  // The site changed its page and the answers are not recognised any more: look in the whole conversation area.
+  return tokenNodes(answers.length ? answers : document.querySelectorAll(AG_GENERIC_ANSWERS));
 }
 
 async function restoreAnswers() {
@@ -601,9 +621,14 @@ function healthCheck() {
       return;
     }
     if (Date.now() - start > HEALTH_TIMEOUT_MS) {
+      reportStatus(false, ["box"]);            // sites.js needs an update either way
+      if (findBox()) {
+        log("health: text box found only by the generic selector, not with", SITE.box);
+        setBadge("פעיל (זיהוי כללי)", "amber");
+        return;
+      }
       log("health: BROKEN - text box not found with", SITE.box);
       setBadge("לא מוגן באתר הזה - תיבת הטקסט לא זוהתה", "red");
-      reportStatus(false, ["box"]);
       return;
     }
     setTimeout(tick, 500);
@@ -631,7 +656,7 @@ function main() {
   // click on the send button
   // Never let a send click through when we cannot find the text box: block it and say so.
   document.addEventListener("click", (e) => {
-    const btn = e.target.closest?.(SITE.send);
+    const btn = sendButtonFrom(e.target);
     if (!btn || bypass) return;
     const box = boxForButton(btn);
     if (!box) {

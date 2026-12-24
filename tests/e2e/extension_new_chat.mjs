@@ -14,6 +14,8 @@ const reloadable = () => {               // sessionStorage: shared by the page b
 
 function openPage(pathname, sessionStorage = reloadable()) {
   const asked = [];                       // restore requests, in order
+  const texts = [];                       // the texts they asked about
+  const dom = { answers: 1 };             // how many elements the site's own answer selector finds
   const answers = [];                     // text nodes of the AI's answers
   const location = { hostname: "claude.ai", origin: "https://claude.ai", pathname };
   const ctx = vm.createContext({
@@ -23,17 +25,19 @@ function openPage(pathname, sessionStorage = reloadable()) {
     chrome: { runtime: { sendMessage: async () => {} } },
     document: {
       body: null, documentElement: {}, addEventListener() {}, querySelector: () => null,
-      querySelectorAll: () => [{}],
+      querySelectorAll: (sel) => (sel === "form" ? [] : sel.startsWith("main") || dom.answers ? [{}] : []),
       createTreeWalker: () => { let i = 0; return { nextNode: () => answers[i++] ?? null }; },
     },
-    AG_CLIENT: { restore: async (req) => { asked.push(req.conversation?.conversation_id ?? null); return { text: req.text, replaced: 0 }; } },
+    AG_CLIENT: { restore: async (req) => { texts.push(req.text); asked.push(req.conversation?.conversation_id ?? null); return { text: req.text, replaced: 0 }; } },
   });
   const run = (code) => vm.runInContext(code, ctx);
   for (const n of ["sites.js", "content.js"]) run(fs.readFileSync(path.join(EXT, n), "utf8"));
   return {
-    location, asked, run,
+    location, asked, texts, dom, run,
     startSend: () => run("{ const c = nextConversation(); markSent(c); c }"),
-    answer: async (text) => { answers.push({ nodeValue: text, isConnected: true }); run("watchUrl()"); await run("restoreAnswers()"); },
+    // inside: a selector that the text's element is inside of, e.g. "[contenteditable]"
+    answer: async (text, inside = null) => {
+      answers.push({ nodeValue: text, isConnected: true, parentElement: { closest: (sel) => (inside && sel.includes(inside) ? {} : null) } }); run("watchUrl()"); await run("restoreAnswers()"); },
   };
 }
 
@@ -105,6 +109,30 @@ await test("the page is reloaded before the second message: the temporary id is 
   const other = openPage("/chat/abc", tab);   // reported once: after that the real id is used
   await other.answer("hello PERSON_001");
   assert.deepEqual(other.asked, ["abc"]);
+});
+
+for (const [place, inside] of [["the message box or an editable draft", "[contenteditable]"], ["a textarea", "textarea"],
+                               ["the user's own message", "[data-message-author-role='user']"]]) {
+  await test(`a token inside ${place} is never restored`, async () => {
+    for (const answers of [1, 0]) {         // with the site's selector, and with the fallback
+      const page = openPage("/chat/abc");
+      page.dom.answers = answers;
+      await page.answer("hello PERSON_001", inside);
+      assert.deepEqual(page.texts, []);
+    }
+  });
+}
+
+await test("answers not recognised by the site's selector: the conversation area is used, sent lines stay", async () => {
+  const page = openPage("/chat/abc");
+  page.dom.answers = 0;
+  page.run("watchUrl(); rememberSent('write to PERSON_001\\nplease')");
+  await page.answer("write to PERSON_001");
+  await page.answer("hello PERSON_001");
+  assert.deepEqual(page.texts, ["hello PERSON_001"]);
+  page.location.pathname = "/chat/other";
+  page.run("watchUrl()");
+  assert.equal(page.run("sentLines.size"), 0);
 });
 
 process.exit(failures ? 1 : 0);
