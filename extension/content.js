@@ -128,24 +128,35 @@ function boxFrom(el) {
 const visible = (el) => !!el && el.getClientRects().length > 0;
 
 // The site's own selector may be stale. A click on our own button also takes the focus away from the box, so the focused
-// element is not enough: look for a visible text box inside a form (the message box), the last one on the page.
+// element is not enough: take the last visible text box on the page, first inside a form, else anywhere outside an answer.
 function findBox() {
-  return document.querySelector(SITE.box)
-    || [...document.querySelectorAll("form")].flatMap((f) => [...f.querySelectorAll(AG_GENERIC_BOX)]).filter(visible).pop()
-    || boxFrom(document.activeElement);
+  const known = document.querySelector(SITE.box);
+  if (known) return known;
+  const boxes = [...document.querySelectorAll(AG_GENERIC_BOX)]
+    .filter((b) => visible(b) && !(SITE.answer && b.closest(SITE.answer)));
+  return boxes.filter((b) => b.closest("form")).pop() || boxes.pop() || boxFrom(document.activeElement);
 }
 
-// The site's send button, or (stale selector) the one that looks like it in the form of a text box.
+function findSendButton(box) {
+  const known = document.querySelector(SITE.send);
+  if (known) return known;
+  // the closest element around the box that also holds a button that looks like send (a form, or a plain div)
+  const stop = box?.closest("form") || document.body;
+  for (let el = box?.parentElement; el; el = el.parentElement) {
+    const btn = [...el.querySelectorAll(AG_GENERIC_SEND)].filter(visible).pop();
+    if (btn) return btn;
+    if (el === stop) break;
+  }
+  return null;
+}
+
+// The site's send button, or (stale selector) the one that looks like it next to a text box.
 function sendButtonFrom(el) {
   const known = el?.closest?.(SITE.send);
   if (known) return known;
   const btn = el?.closest?.(AG_GENERIC_SEND);
-  return btn?.closest("form")?.querySelector(AG_GENERIC_BOX) ? btn : null;
-}
-
-function findSendButton(box) {
-  return document.querySelector(SITE.send)
-    || [...(box?.closest("form")?.querySelectorAll(AG_GENERIC_SEND) || [])].filter(visible).pop() || null;
+  if (!btn) return null;
+  return btn.closest("form")?.querySelector(AG_GENERIC_BOX) || findSendButton(findBox()) === btn ? btn : null;
 }
 
 // The box that belongs to a send button: the one in the same form (an "edit message" box is not the
