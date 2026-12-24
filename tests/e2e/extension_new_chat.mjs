@@ -7,12 +7,17 @@ import vm from "node:vm";
 
 const EXT = path.resolve("extension");
 
-function openPage(pathname) {
+const reloadable = () => {               // sessionStorage: shared by the page before and after a reload
+  const m = new Map();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
+};
+
+function openPage(pathname, sessionStorage = reloadable()) {
   const asked = [];                       // restore requests, in order
   const answers = [];                     // text nodes of the AI's answers
   const location = { hostname: "claude.ai", origin: "https://claude.ai", pathname };
   const ctx = vm.createContext({
-    console: { log() {} }, crypto, location, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0,
+    console: { log() {} }, crypto, location, sessionStorage, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0,
     NodeFilter: { SHOW_TEXT: 4 },
     MutationObserver: class { observe() {} },
     chrome: { runtime: { sendMessage: async () => {} } },
@@ -82,6 +87,24 @@ await test("a send that failed does not tie the next chat to it", async () => {
   page.location.pathname = "/chat/old";
   await page.answer("hello PERSON_001");
   assert.deepEqual(page.asked, ["old"]);
+});
+
+await test("the page is reloaded before the second message: the temporary id is kept", async () => {
+  const tab = reloadable();
+  const page = openPage("/new", tab);
+  const first = page.startSend();
+  page.run("markDelivered()");
+  page.location.pathname = "/chat/abc";
+  page.run("watchUrl()");
+
+  const again = openPage("/chat/abc", tab);
+  await again.answer("hello PERSON_001");
+  assert.deepEqual(again.asked, [first.conversation_id]);
+  assert.equal(again.startSend().previous_conversation_id, first.conversation_id);
+
+  const other = openPage("/chat/abc", tab);   // reported once: after that the real id is used
+  await other.answer("hello PERSON_001");
+  assert.deepEqual(other.asked, ["abc"]);
 });
 
 process.exit(failures ? 1 : 0);

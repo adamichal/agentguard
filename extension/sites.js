@@ -49,3 +49,6 @@ globalThis.AG_SITES = [
 
 // Used when a site's own selector finds nothing: any element that behaves like a text box.
 globalThis.AG_GENERIC_BOX = "[contenteditable='true'][role='textbox'], [contenteditable='true'], textarea";
+
+// Used when a site's own `answer` selector finds nothing: the conversation area, without the side bar.
+globalThis.AG_GENERIC_ANSWERS = "main, [role='main']";
