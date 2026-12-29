@@ -105,6 +105,7 @@ class AgentService:
         self.allow_drop_web = allow_drop_web     # the current extension contract cannot express a dropped file
         self.queues = ChannelQueues()
         self.progress: tuple[int, int] | None = None            # (done, total) of the scan in progress, for the tray
+        self.desktop_state: dict[str, str] = {}                 # desktop app -> what its badge shows (desktop/badge.py VIEWS)
         if hasattr(self.engine, "progress_callback"):
             self.engine.progress_callback = self._set_progress
         # Clean copies of desktop files live here, NOT in work_dir: Claude/ChatGPT attach files by path and
@@ -316,9 +317,11 @@ class AgentService:
         except ValidationError:
             return P.error(req_id, "invalid_request", "Bad desktop_scan message.").model_dump()
         try:
-            return self.queues.submit("desktop", lambda: self._process_desktop(req)).result().model_dump()
+            reply = self.queues.submit("desktop", lambda: self._process_desktop(req)).result().model_dump()
         except Exception as exc:  # noqa: BLE001
-            return P.error(req.req_id, "internal", f"{type(exc).__name__} in the agent").model_dump()
+            reply = P.error(req.req_id, "internal", f"{type(exc).__name__} in the agent").model_dump()
+        self.desktop_state[req.app] = {"release": "active", "cancel": "cancelled"}.get(reply.get("decision"), "error")
+        return reply
 
     def _process_desktop(self, req: D.DesktopScan):
         self.purge_expired_clean_copies()
@@ -346,7 +349,8 @@ class AgentService:
             extra = {"conversation_id": conversation_id} if "conversation_id" in Job.model_fields else {}
             job = Job(job_id=job_id, channel="desktop", app=req.app, text=req.text or None, files=files,
                       scope_id=scope, created_at=datetime.now(timezone.utc), **extra)
-            result = self._run_job(job, policy, allow_drop=True)
+            result = self._run_job(job, policy, allow_drop=True,
+                                   stage=lambda s: self.desktop_state.__setitem__(req.app, s))
             if result.status == "error":
                 err = result.error or ErrorInfo(code="internal", message="scan failed")
                 return P.error(req.req_id, err.code, err.message)
@@ -395,6 +399,7 @@ class AgentService:
             m = D.DesktopUnresolved.model_validate(message)
         except ValidationError:
             return {"v": 1, "type": "desktop_unresolved_ok"}
+        self.desktop_state[m.app] = "unscanned_sent" if m.sent else "unscanned_held"
         from agentguard_contracts import MetadataEvent
         policy = self.policies.current()
         try:

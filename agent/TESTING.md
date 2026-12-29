@@ -37,6 +37,9 @@ Write PASS / FAIL / notes next to each line and send the list back.
 | 14 | Tray | menu "שחזור תשובה" | Michal's restore window opens; paste text with `ID_001` -> original ID |
 | 15 | Tray | kill the capture (Task Manager: python/agentguard child) | icon turns red, then recovers |
 | 16 | Window | file with no findings | no window, goes straight through |
+| 17 | Claude / ChatGPT app | bring the app to the front, then another app | badge "AgentGuard: פעיל" at the bottom left of the app; gone over other apps |
+| 18 | Badge | drag it, then type in the chat box without clicking it | badge stays where it was put (also after a restart of the agent); the text goes into the box |
+| 19 | Badge | send a message with an ID | amber "ממתין לאישור שלך..." while the window is open, then green; red after a cancel |
 
 Known gaps (expected to fail, do not count): see `agent/KNOWN_GAPS.md`.
 Browser rows (extension) wait for Shai's extension id.
