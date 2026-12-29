@@ -107,3 +107,12 @@ def message_box_yes_no(title: str, text: str) -> bool:
         None, text, title, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND
         | MB_RTLREADING | MB_RIGHT)
     return res == 6                                    # IDYES
+
+
+def message_box_yes_no_cancel(title: str, text: str) -> bool | None:
+    """Native Hebrew/RTL Yes/No/Cancel box, always on top. True = Yes, False = No, None = Cancel or closed."""
+    MB_YESNOCANCEL, MB_ICONQUESTION = 0x3, 0x20
+    MB_TOPMOST, MB_SETFOREGROUND, MB_RTLREADING, MB_RIGHT = 0x40000, 0x10000, 0x100000, 0x80000
+    res = ctypes.windll.user32.MessageBoxW(
+        None, text, title, MB_YESNOCANCEL | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND | MB_RTLREADING | MB_RIGHT)
+    return {6: True, 7: False}.get(res)                # IDYES, IDNO

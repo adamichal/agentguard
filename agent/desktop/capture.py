@@ -397,7 +397,8 @@ def main() -> int:
     flows = Flows(agent, keys)
     ask = lambda what, why: W.message_box_yes_no(UNSCANNED_TITLE, DLG.UNSCANNED_TEXT.format(what=what, why=why))  # noqa: E731
     dialog_flow = DLG.DialogFlow(agent, DLG.DialogWin(), ask, keys,
-                                 unresolved=lambda app, sent: flows._unresolved(app, "file", sent))
+                                 unresolved=lambda app, sent: flows._unresolved(app, "file", sent),
+                                 choose=lambda paths: DLG.choose_same_name(paths, W.message_box_yes_no_cancel))
     log.info("desktop capture running for %s", ", ".join(sorted(TARGETS)))
     Hook(flows, dialog_flow, DLG.DialogWin()).run_forever()
     return 0
