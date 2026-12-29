@@ -42,7 +42,7 @@ Write PASS / FAIL / notes next to each line and send the list back.
 | 17 | Claude / ChatGPT app | bring the app to the front, then another app | badge "AgentGuard: פעיל" at the bottom left of the app; gone over other apps |
 | 18 | Badge | drag it, then type in the chat box without clicking it | badge stays where it was put (also after a restart of the agent); the text goes into the box |
 | 19 | Badge | send a message with an ID | amber "ממתין לאישור שלך..." while the window is open, then green; red after a cancel |
-| 20 | Badge | send a long file (`docs/c2-corpus/public/netivot_terms.docx`, about a minute) | after about 1 second the badge becomes amber with a spinner: "AgentGuard בודק את התוכן. נא להישאר במסך הזה עד לסיום."; the approval window opens and the spinner is gone ("ממתין לאישור שלך..."); after approval it shows again while the clean file is prepared, then green. A short text message shows no spinner at all |
+| 20 | Badge | send a long file (`docs/c2-corpus/public/netivot_terms.docx`, about a minute) | after about 1 second the badge becomes amber with a spinner: "AgentGuard בודק את התוכן. נא להישאר במסך הזה עד לסיום."; the approval window opens and the spinner is gone ("ממתין לאישור שלך..."); after approval it shows again while the clean file is prepared, then green. A short text message shows no spinner at all. Seen live 29.12 (packaged build) in Claude Desktop and in ChatGPT Desktop; the file took about 7-10 s to scan on this PC |
 
 Known gaps (expected to fail, do not count): see `agent/KNOWN_GAPS.md`.
 Browser rows (extension) wait for Shai's extension id.
