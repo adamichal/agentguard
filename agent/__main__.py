@@ -16,7 +16,7 @@ import runpy
 import sys
 import threading
 
-from agent.desktop.badge import BadgeFeed, badge_state
+from agent.desktop.badge import BadgeFeed, StageClock, badge_state
 from agent.desktop.supervisor import CaptureSupervisor
 from agent.pipeline import config
 from agent.pipeline.assembly import build_service
@@ -82,7 +82,8 @@ def main(argv: list[str] | None = None) -> int:
         capture = CaptureSupervisor(on_status=lambda st: logging.warning("desktop capture: %s", st)).start()
     badge = None
     if capture and sys.platform == "win32":         # the badge says what the desktop capture does: no capture, no badge
-        badge = BadgeFeed(lambda: badge_state(capture.status, service.desktop_state)).start()
+        clock = StageClock()
+        badge = BadgeFeed(lambda: badge_state(capture.status, service.desktop_state, clock)).start()
     try:
         if args.no_tray:
             stop.wait()
