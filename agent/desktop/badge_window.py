@@ -21,6 +21,7 @@ except (AttributeError, OSError):
 import win32api
 import win32con
 import win32gui
+from PIL import ImageWin
 
 from agent.desktop import badge as B
 from agent.desktop import winutil as W
@@ -30,7 +31,7 @@ from agent.pipeline import config
 FOLLOW_MS = 50                             # how often we look where the app's window is
 WM_STATE = win32con.WM_APP + 1
 WM_MOUSEACTIVATE, MA_NOACTIVATE = 0x21, 3
-TEXT_FLAGS = (win32con.DT_SINGLELINE | win32con.DT_CENTER | win32con.DT_VCENTER | win32con.DT_NOPREFIX
+TEXT_FLAGS = (win32con.DT_SINGLELINE | win32con.DT_LEFT | win32con.DT_VCENTER | win32con.DT_NOPREFIX
               | win32con.DT_RTLREADING)
 _u32 = ctypes.windll.user32
 _u32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
@@ -66,6 +67,7 @@ class Badge:
         self.view: B.View | None = None
         self.look = None                               # (view, scale) the font and size were made for
         self.scale, self.size, self.font, self.shown = 1.0, (0, 0), None, False
+        self.picture, self.text_left, self.text_width = None, 0, 0
         wc = win32gui.WNDCLASS()
         wc.lpszClassName = "AgentGuardBadge"
         wc.hInstance = win32api.GetModuleHandle(None)
@@ -76,7 +78,7 @@ class Badge:
             WM_MOUSEACTIVATE: lambda *a: MA_NOACTIVATE,
             win32con.WM_LBUTTONDOWN: self._grab, win32con.WM_MOUSEMOVE: self._drag, win32con.WM_LBUTTONUP: self._drop,
             win32con.WM_CAPTURECHANGED: self._drop,
-            win32con.WM_DESTROY: lambda *a: win32gui.PostQuitMessage(0),
+            win32con.WM_DESTROY: lambda *a: win32gui.PostQuitMessage(0) or 0,
         }
         self.hwnd = win32gui.CreateWindowEx(
             win32con.WS_EX_TOPMOST | win32con.WS_EX_TOOLWINDOW | win32con.WS_EX_NOACTIVATE,
@@ -124,15 +126,19 @@ class Badge:
         if self.font:
             win32gui.DeleteObject(self.font)
         lf = win32gui.LOGFONT()
-        lf.lfFaceName, lf.lfHeight, lf.lfQuality = "Arial", -round(B.FONT_PX * self.scale), win32con.ANTIALIASED_QUALITY
+        lf.lfFaceName, lf.lfHeight, lf.lfWeight = B.FONT, -round(B.FONT_PX * self.scale), 500
+        lf.lfQuality = win32con.ANTIALIASED_QUALITY
         self.font = win32gui.CreateFontIndirect(lf)
         dc = win32gui.GetDC(self.hwnd)
         old = win32gui.SelectObject(dc, self.font)
-        tw, th = win32gui.GetTextExtentPoint32(dc, self._text())
+        tw, _ = win32gui.GetTextExtentPoint32(dc, self._text())
         win32gui.SelectObject(dc, old)
         win32gui.ReleaseDC(self.hwnd, dc)
-        self.size = tw + 2 * round(B.PAD_X * self.scale), th + 2 * round(B.PAD_Y * self.scale)
-        d = 2 * round(B.RADIUS * self.scale)
+        self.text_left, width = B.text_left_and_width(tw, self.scale)
+        self.text_width = tw
+        self.size = width, round(B.HEIGHT * self.scale)
+        self.picture = ImageWin.Dib(B.picture(self.view[1], self.size, self.scale))
+        d = self.size[1]                               # a pill: the ends are half circles
         win32gui.SetWindowPos(self.hwnd, 0, 0, 0, *self.size,
                               win32con.SWP_NOMOVE | win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
         win32gui.SetWindowRgn(self.hwnd, win32gui.CreateRoundRectRgn(0, 0, self.size[0] + 1, self.size[1] + 1, d, d), True)
@@ -151,12 +157,10 @@ class Badge:
         self.shown = True
 
     # ---------------------------------------------------------------- drag
-    def _grab(self, *_):
+    def _grab(self, _hwnd, _msg, _wparam, lparam):
         if not self.target:
             return 0
-        x, y = win32api.GetCursorPos()
-        left, top = win32gui.GetWindowRect(self.hwnd)[:2]
-        self.grab = (x - left, y - top)
+        self.grab = win32api.LOWORD(lparam), win32api.HIWORD(lparam)     # where it was pressed; the cursor may be further by now
         win32gui.SetCapture(self.hwnd)
         return 0
 
@@ -182,13 +186,11 @@ class Badge:
     def _paint(self, hwnd, *_):
         dc, ps = win32gui.BeginPaint(hwnd)
         if self.view:
-            rect = win32gui.GetClientRect(hwnd)
-            brush = win32gui.CreateSolidBrush(rgb(B.COLOURS[self.view[1]]))
-            win32gui.FillRect(dc, rect, brush)
-            win32gui.DeleteObject(brush)
+            self.picture.expose(dc)
+            rect = (self.text_left, 0, self.text_left + self.text_width, self.size[1])
             old = win32gui.SelectObject(dc, self.font)
             win32gui.SetBkMode(dc, win32con.TRANSPARENT)
-            win32gui.SetTextColor(dc, rgb("#ffffff"))
+            win32gui.SetTextColor(dc, rgb(B.LOOKS[self.view[1]][1]))
             win32gui.DrawText(dc, self._text(), -1, rect, TEXT_FLAGS)
             win32gui.SelectObject(dc, old)
         win32gui.EndPaint(hwnd, ps)

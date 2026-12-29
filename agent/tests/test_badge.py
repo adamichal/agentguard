@@ -4,6 +4,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 from agent.desktop import badge as B
 from agent.desktop.badge import BadgeFeed, badge_state, fraction, pick_window, place
 from agent.tests.test_desktop_service import VALID_ID, scan
@@ -60,9 +62,22 @@ def test_state_red_when_capture_is_down():
     assert down["default"][1] == "red" and down["apps"] == {}
 
 
-def test_same_stage_texts_as_the_extension():
+def test_same_stage_texts_and_look_as_the_extension():
     for stage in ("scanning", "waiting_for_employee", "preparing"):
         assert re.search(rf'{stage}: "([^"]+)"', CONTENT_JS).group(1) == B.VIEWS[stage][0]
+    for name, (bg, fg, border, icon) in B.LOOKS.items():
+        assert re.search(rf'{name}:\s+{{ bg: "{bg}", fg: "{fg}", border: "{border}", icon: "{icon}" }}', CONTENT_JS)
+
+
+def test_picture_has_the_size_and_colours_of_the_badge():
+    pytest.importorskip("PIL")
+    for scale in (1.0, 1.5):
+        left, width = B.text_left_and_width(100, scale)
+        size = width, round(B.HEIGHT * scale)
+        for colour, look in B.LOOKS.items():
+            img = B.picture(colour, size, scale)
+            assert img.size == size
+            assert "#%02X%02X%02X" % img.getpixel((left + 50, size[1] // 2)) == look[0]      # behind the text: plain background
 
 
 def test_service_tells_the_badge_what_happens(tmp_path, engine):

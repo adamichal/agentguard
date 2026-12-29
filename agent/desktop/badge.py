@@ -16,9 +16,14 @@ from agent.pipeline.procs import module_cmd, module_cwd
 
 log = logging.getLogger("agentguard.badge")
 
-# Same colours, texts and measures as setBadge() / STAGE_LABEL in extension/content.js. Change both together.
-COLOURS = {"green": "#1a7f37", "amber": "#b26b00", "red": "#c62828"}
-MARGIN, PAD_X, PAD_Y, RADIUS, FONT_PX = 12, 10, 6, 6, 13
+# Same look, texts and measures as AG_BADGE / setBadge() / STAGE_LABEL in extension/content.js. Change both together.
+LOOKS = {                                 # background, text and icon, border, icon
+    "green": ("#E6F4EF", "#084C37", "#B7DFD1", "check_circle"),
+    "amber": ("#FEF3C7", "#6E3900", "#F3D99B", "warning"),
+    "red": ("#FEE2E2", "#93000E", "#F5B7B8", "error"),
+}
+MARGIN, FONT, FONT_PX = 12, "Segoe UI", 13
+SIDE, HEIGHT, GAP, ICON = 13, 34, 8, 16   # border + padding at the sides, line + padding + border, icon-text gap, icon size
 
 View = tuple[str, str]                    # (text, colour name)
 Rect = tuple[int, int, int, int]          # left, top, right, bottom
@@ -53,6 +58,45 @@ def place(window: Rect, size: tuple[int, int], pos: tuple[float, float] | None, 
         margin = round(MARGIN * scale)
         return left + margin, bottom - h - margin
     return left + round(pos[0] * max(0, right - left - w)), top + round(pos[1] * max(0, bottom - top - h))
+
+
+def text_left_and_width(text_width: int, scale: float) -> tuple[int, int]:
+    """Where the text starts and how wide the badge is. Right to left: the icon is at the right end."""
+    side = round(SIDE * scale)
+    return side, side + text_width + round(GAP * scale) + round(ICON * scale) + side
+
+
+def picture(colour: str, size: tuple[int, int], scale: float):
+    """The badge without its text: a pill with a border and the icon (the extension's Material icons, 960 units wide).
+    Drawn at 4x and scaled down so the edges are smooth."""
+    from PIL import Image, ImageDraw
+    bg, fg, border, icon = LOOKS[colour]
+    k = 4
+    w, h = size[0] * k, size[1] * k
+    line = max(1, round(scale)) * k
+    img = Image.new("RGB", (w, h), border)
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((line, line, w - line - 1, h - line - 1), radius=h // 2 - line, fill=bg)
+
+    unit = ICON * scale * k / 960
+    left, top = w - round(SIDE * scale) * k - 960 * unit, (h - 960 * unit) / 2
+
+    def at(*points):
+        return [(left + x * unit, top + y * unit) for x, y in points]
+    if icon == "warning":
+        d.polygon(at((40, 840), (480, 80), (920, 840)), fill=fg)
+        d.polygon(at((144, 780), (480, 200), (816, 780)), fill=bg)
+        bar, dot = ((450, 388), (510, 612)), ((450, 662), (510, 722))
+    else:
+        d.ellipse(at((80, 80), (880, 880)), fill=fg)
+        d.ellipse(at((140, 140), (820, 820)), fill=bg)
+        bar, dot = ((450, 274), (510, 527)), ((447, 614), (513, 680))
+    if icon == "check_circle":
+        d.polygon(at((421, 662), (704, 379), (658, 334), (421, 571), (301, 451), (256, 496)), fill=fg)
+    else:
+        d.rectangle(at(*bar), fill=fg)
+        d.ellipse(at(*dot), fill=fg)
+    return img.resize(size, Image.LANCZOS)
 
 
 def fraction(window: Rect, size: tuple[int, int], x: int, y: int) -> tuple[float, float]:
