@@ -12,12 +12,12 @@ const reloadable = () => {               // sessionStorage: shared by the page b
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
 };
 
-function openPage(pathname, sessionStorage = reloadable()) {
+function openPage(pathname, sessionStorage = reloadable(), hostname = "claude.ai") {
   const asked = [];                       // restore requests, in order
   const texts = [];                       // the texts they asked about
   const dom = { answers: 1 };             // how many elements the site's own answer selector finds
   const answers = [];                     // text nodes of the AI's answers
-  const location = { hostname: "claude.ai", origin: "https://claude.ai", pathname };
+  const location = { hostname, origin: `https://${hostname}`, pathname };
   const sendOnly = { style: { display: "" } };      // the "send without a prompt" button
   const ctx = vm.createContext({
     console: { log() {} }, crypto, location, sessionStorage, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0,
@@ -179,6 +179,25 @@ await test("the 'send without a prompt' button is hidden while the box has text 
   }
   page.run("findBox = () => null; typed = 'hello'; syncSendOnly()");   // no box found: the button stays available
   assert.equal(page.sendOnly.style.display, "");
+});
+
+await test("ChatGPT: the /c/local-... placeholder of a new chat is not its id - the tokens follow the chat to its real id", async () => {
+  const tab = reloadable();
+  const page = openPage("/", tab, "chatgpt.com");
+  const first = page.startSend();
+  assert.match(first.conversation_id, /^new:/);
+  page.run("markDelivered()");
+  page.location.pathname = "/c/local-chatgpt";     // the placeholder ChatGPT shows first (live run 29.12)
+  await page.answer("PERSON_001 - ID_001");
+  assert.deepEqual(page.asked, [first.conversation_id]);
+  page.location.pathname = "/c/6b33d3d7-5ccc-83eb-b938-184456dddc58";
+  page.run("watchUrl()");
+  await page.run("restoreAnswers()");
+  assert.deepEqual(page.asked, [first.conversation_id]);            // same chat, same scope: nothing new to ask
+  const again = openPage("/c/6b33d3d7-5ccc-83eb-b938-184456dddc58", tab, "chatgpt.com");   // reload before the 2nd message
+  await again.answer("PERSON_001 - ID_001");
+  assert.deepEqual(again.asked, [first.conversation_id]);
+  assert.equal(again.startSend().previous_conversation_id, first.conversation_id);
 });
 
 // ---------------------------------------------------------------- issue #51

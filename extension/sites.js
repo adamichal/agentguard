@@ -19,7 +19,9 @@ globalThis.AG_SITES = [
     send: "form[data-chatgpt-composer] button[type='submit'], button[data-composer-submit]",
     resend: "form",
     answer: "[data-message-author-role='assistant'], [data-message-role='assistant']",   // the second: ChatGPT page, 24.12
-    conversation: /\/(?:c|uc)\/([\w-]+)/,        // /c/<id>, /uc/<id>, also /g/<gpt>/c/<id>
+    // /c/<id>, /uc/<id>, also /g/<gpt>/c/<id>. While a new chat is being created ChatGPT first shows /c/local-<...>: not the
+    // chat's id yet (live run 29.12: the tokens were tied to that placeholder and the real id was taken for another chat).
+    conversation: /\/(?:c|uc)\/(?!local-)([\w-]+)/,
     checked: "2026-12-13",
   },
   {
