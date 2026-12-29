@@ -36,7 +36,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, unquote_plus
 
 from agentguard_contracts import (ApplyResult, Coverage, EditPlan, ErrorInfo, ExtractResult, FileType,
                                   Location, Segment, UncoveredPart)
@@ -205,8 +205,10 @@ _URL_SAFE = ":/?#[]@!$&'()*+,;=%-._~"
 
 
 def _url_decoded(value: str) -> str:
+    """The link address as text: %-escapes decoded, and "+" in the query is a space ("name=David+Cohen", row 109)."""
+    base, sep, query = value.partition("?")
     try:
-        return unquote(value, errors="strict")
+        return unquote(base, errors="strict") + sep + unquote_plus(query, errors="strict")
     except UnicodeDecodeError:
         return value
 
@@ -323,8 +325,25 @@ def _sanitize_unread_parts(wb) -> None:
                 tx = getattr(series, "tx", None)
                 if tx is not None and getattr(tx, "v", None):
                     series.tx = None                      # literal series names (cell refs are kept)
+                _clear_chart_caches(series)
         for table in getattr(ws, "tables", {}).values():
             _sync_table_columns(ws, table)
+
+
+def _clear_chart_caches(series) -> None:
+    """A chart keeps a cached copy of the cells it shows (category names, values, series names) next to the cell
+    references (sheet row 115: the client names stayed in xl/charts/chart1.xml). The references stay, so Excel rebuilds
+    the chart from the clean cells; literal data has no reference and is dropped."""
+    for part in ("tx", "cat", "val", "xVal", "yVal", "bubbleSize"):
+        data = getattr(series, part, None)
+        if data is None:
+            continue
+        for ref, cache in (("strRef", "strCache"), ("numRef", "numCache"), ("multiLvlStrRef", "multiLvlStrCache")):
+            r = getattr(data, ref, None)
+            if r is not None and getattr(r, cache, None) is not None:
+                setattr(r, cache, None)
+        if getattr(data, "strLit", None) is not None or getattr(data, "numLit", None) is not None:
+            setattr(series, part, None)
 
 
 def _sync_table_columns(ws, table) -> None:
@@ -363,7 +382,7 @@ def raw_residues(path: Path, removed: dict[str, str]):
     with zipfile.ZipFile(path) as z:
         texts = [(name, doc_ops._norm(html.unescape(z.read(name).decode("utf-8", "replace"))))
                  for name in z.namelist() if name.endswith((".xml", ".rels", ".vml"))]
-    texts += [(name, doc_ops._norm(_url_decoded(text))) for name, text in texts if "%" in text]   # link addresses
+    texts += [(name, doc_ops._norm(_url_decoded(text))) for name, text in texts if "%" in text or "+" in text]   # link addresses
     found: list[Residue] = []
     for key, value in removed.items():
         pattern = _raw_pattern(value, key)

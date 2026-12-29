@@ -448,3 +448,58 @@ def test_rows_105_108_hidden_and_very_hidden_sheets_and_comments_are_removed(tmp
     raw = _raw_text_decoded(out)
     for value in ("ישראל ישראלי", "050-1234567", "משה כהן", "123456782", "סודי"):
         assert value not in raw, value
+
+
+def test_row_109_plus_as_space_in_a_link_query_is_cleaned(tmp_path):
+    """May's file: name=David+Cohen in the link address ("+" is a space in a query)."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Name", "Phone"])
+    ws.append(["David Cohen", "050-1234567"])
+    ws["A2"].hyperlink = "https://example.com/client?id=123456782&name=David+Cohen"
+    src, out = tmp_path / "plus.xlsx", tmp_path / "clean.xlsx"
+    wb.save(src)
+    r = _protect(src, out)
+    assert r["result"].residue_check_passed and r["result"].error is None
+    raw = _raw_text_decoded(out)
+    for value in ("David", "Cohen", "123456782"):
+        assert value not in raw, value
+
+
+def test_row_115_chart_caches_are_cleared(tmp_path):
+    """A chart keeps a cached copy of its category names (xl/charts/chart1.xml, May's file): cleared, refs kept."""
+    import zipfile
+    from openpyxl.chart import BarChart, Reference
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Client", "Revenue"])
+    for row in (["Dana Levi", 200], ["David Cohen", 400]):
+        ws.append(row)
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=3), titles_from_data=True)
+    chart.set_categories(Reference(ws, min_col=1, min_row=2, max_row=3))
+    ws.add_chart(chart, "D2")
+    plain = tmp_path / "plain.xlsx"
+    wb.save(plain)
+    cache = ('<strCache><ptCount val="2"/><pt idx="0"><v>Dana Levi</v></pt>'
+             '<pt idx="1"><v>David Cohen</v></pt></strCache>')
+    src = tmp_path / "cached.xlsx"
+    with zipfile.ZipFile(plain) as zin, zipfile.ZipFile(src, "w", zipfile.ZIP_DEFLATED) as zout:
+        for name in zin.namelist():
+            data = zin.read(name)
+            if name.startswith("xl/charts/chart"):      # openpyxl writes the chart without a namespace prefix
+                text = data.decode()
+                i = text.index("<cat><numRef>")
+                j = text.index("</numRef></cat>", i)
+                data = (text[:i] + "<cat><strRef>" + text[i + len("<cat><numRef>"):j] + cache + "</strRef></cat>"
+                        + text[j + len("</numRef></cat>"):]).encode()
+            zout.writestr(name, data)
+    assert openpyxl.load_workbook(src).active._charts      # the edited chart still loads
+    out = tmp_path / "clean.xlsx"
+    r = _protect(src, out)
+    assert r["result"].residue_check_passed and r["result"].error is None
+    with zipfile.ZipFile(out) as z:
+        charts = " ".join(z.read(n).decode() for n in z.namelist() if n.startswith("xl/charts/"))
+    assert charts and "$A$2:$A$3" in charts                 # the cell reference stays
+    for name in ("Dana Levi", "David Cohen"):
+        assert name not in charts
