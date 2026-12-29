@@ -67,6 +67,7 @@ autocomplete; set the box text with WM_SETTEXT instead (`DialogWin.set_name`).
 Build: PyInstaller (see top) then `ISCC.exe /DSourceDir=... /DExtensionId=<id> /O... agent\installer\agentguard.iss`
 (PowerShell; git-bash rewrites the /D switches). Result `AgentGuard-Setup.exe`, 98 MB.
 - Silent install `/VERYSILENT`: exit 0; files in `%LOCALAPPDATA%\AgentGuard\app`; Chrome and Edge native-host keys point to the
+- **Agent running during install/uninstall** (29.12): `stop-agent.ps1` (run by Setup before it copies files and by the uninstaller) stops the installed agent, its children and the relay, only those running from the install folder, and never the uninstaller itself. Silent update with the agent running: exit 0 (was 5), the agent runs again afterwards, identity and vault unchanged. Agent not running: exit 0, it stays off. Uninstall with the agent running: exit 0 and the app folder is removed (before: exit 0 but 43 files stayed and the agent kept running). Regular (wizard) install: works with the agent running or not. Not tested live: the "could not be closed" error (exit 8). Automated: `agent/tests/test_installer_stop.py`.
   manifest; manifest `path` = the installed relay, `allowed_origins` = the id given at build time; autostart value in HKCU Run.
 - Installed agent (`--mock --headless`) and installed relay: hello_ack, progress, verdict with `ID_001` over the pipe.
 - Silent uninstall: exit 0; both keys, the Run value and the app folder removed. Data (`clean`, `events.jsonl`, `pipe.key`, logs)

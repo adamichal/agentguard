@@ -176,6 +176,10 @@ On the other PC (it needs only the desktop apps, not Python or Git):
    or enter the server address, enrollment code and employee id. A server address must be `https://`, except `localhost`.
 4. The app is copied to `%LOCALAPPDATA%\AgentGuard\app`, registered for Chrome and Edge, and set to start at login. Silent install:
    `/VERYSILENT` (with `/SERVER=... /CODE=... /EMPLOYEE=...` to enroll).
+   Setup closes a running AgentGuard (the agent, its helper processes and the relay, only those that run from the install folder) before it copies
+   files. A silent install or update starts the agent again afterwards if it was running before; if it was not running it stays off. If the agent cannot be closed, Setup stops
+   before changing anything (exit code 8) and the installed copy keeps working: quit AgentGuard from the tray and run Setup again. The uninstaller closes it the same way. Your data
+   (vault, identity, logs, queued events) is never touched.
 5. Then use it exactly as in Part 3.
 
 **Dev run and installed copy cannot run together.** Stop one before using the other (`.\start.ps1 -Stop` / `-StopInstalled`).
