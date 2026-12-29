@@ -38,6 +38,7 @@ function openPage(pathname, sessionStorage = reloadable()) {
     location, asked, texts, dom, run, sendOnly,
     startSend: () => run("{ const c = nextConversation(); markSent(c); c }"),
     // inside: a selector that the text's element is inside of, e.g. "[contenteditable]"
+    restoreWith: async (nodes) => { answers.length = 0; answers.push(...nodes); await run("restoreAnswers()"); },
     answer: async (text, inside = null) => {
       answers.push({ nodeValue: text, isConnected: true, parentElement: { closest: (sel) => (inside && sel.includes(inside) ? {} : null) } }); run("watchUrl()"); await run("restoreAnswers()"); },
   };
@@ -178,6 +179,48 @@ await test("the 'send without a prompt' button is hidden while the box has text 
   }
   page.run("findBox = () => null; typed = 'hello'; syncSendOnly()");   // no box found: the button stays available
   assert.equal(page.sendOnly.style.display, "");
+});
+
+// ---------------------------------------------------------------- issue #51
+const element = (attrs = {}, closest = () => null) => ({ getAttribute: (k) => attrs[k] ?? null, closest });
+
+await test("#51: a token split over two text nodes (bold PERSON + _001) is restored across them", async () => {
+  const page = openPage("/chat/abc");
+  page.run(`AG_CLIENT.restore = async (req) => (req.text === "PERSON_001" ? { text: "Dana Levi", replaced: 1 }
+                                                                            : { text: req.text, replaced: 0 })`);
+  const block = {};
+  const inBlock = { closest: (sel) => (sel.startsWith("p,") ? block : null) };
+  const a = { nodeValue: "hello ", isConnected: true, parentElement: inBlock };
+  const b = { nodeValue: "PERSON", isConnected: true, parentElement: inBlock };
+  const c = { nodeValue: "_001, bye", isConnected: true, parentElement: inBlock };
+  page.run("watchUrl()");
+  page.answers = [a, b, c];
+  await page.restoreWith([a, b, c]);
+  assert.equal(a.nodeValue + b.nodeValue + c.nodeValue, "hello Dana Levi, bye");
+  assert.equal(b.nodeValue, "Dana Levi");
+});
+
+await test("#51: the user's own message is never restored, also when only its turn says who wrote it", async () => {
+  for (const attrs of [{ "data-turn": "user" }, { "data-message-author-role": "user" }]) {
+    const page = openPage("/chat/abc");
+    const turn = element(attrs);
+    const parent = { closest: (sel) => (sel.includes("[data-turn]") || sel.includes("[data-message-author-role]") ? turn : null) };
+    page.run("watchUrl()");
+    await page.restoreWith([{ nodeValue: "write to PERSON_001", isConnected: true, parentElement: parent }]);
+    assert.deepEqual(page.texts, [], JSON.stringify(attrs));
+  }
+});
+
+await test("#51: the lines we sent are remembered after a reload of the same chat", async () => {
+  const tab = reloadable();
+  const page = openPage("/chat/abc", tab);
+  page.dom.answers = 0;
+  page.run("watchUrl(); rememberSent('write to PERSON_001')");
+  const again = openPage("/chat/abc", tab);     // the page is reloaded
+  again.dom.answers = 0;
+  await again.answer("write to PERSON_001");
+  await again.answer("hello PERSON_001");
+  assert.deepEqual(again.texts, ["hello PERSON_001"]);
 });
 
 process.exit(failures ? 1 : 0);
