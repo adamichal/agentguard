@@ -97,6 +97,73 @@ let busy = false;    // a message is being scanned right now
 let bypass = false;  // the next send is ours, let it through
 
 // ---------------------------------------------------------------- status badge
+// The user can drag the badge. The place is kept per site as a fraction of the free space (0,0 = top left, 1,1 = bottom
+// right), so it stays on the screen whatever the window size and the text length are. null: never moved, the default corner.
+const BADGE_POS_KEY = "ag-badge-pos";
+const BADGE_GAP = 6;               // px between the badge and the held files
+
+let badgePos = null;
+try {
+  const p = JSON.parse(localStorage.getItem(BADGE_POS_KEY));
+  if ([p?.x, p?.y].every((n) => n >= 0 && n <= 1)) badgePos = { x: p.x, y: p.y };
+} catch { /* storage blocked or bad value: the default corner */ }
+
+// Puts the badge, and the list of held files next to it, where the user left the badge.
+function placeBadge() {
+  if (!badgePos) return;
+  const { x, y } = badgePos;
+  const across = { left: `${x * 100}%`, right: "auto", width: "max-content" };
+  const badge = document.getElementById("ag-badge");
+  if (!badge) return;
+  Object.assign(badge.style, across, {
+    top: `${y * 100}%`, bottom: "auto", transform: `translate(${-x * 100}%, ${-y * 100}%)`,
+  });
+  const files = document.getElementById("ag-files");
+  if (!files) return;
+  const h = badge.offsetHeight;
+  const badgeTop = `${y} * (100% - ${h}px)`;
+  const above = y >= 0.5;          // the files open towards the middle of the page
+  Object.assign(files.style, across, {
+    top: above ? "auto" : `calc(${badgeTop} + ${h + BADGE_GAP}px)`,
+    bottom: above ? `calc(100% - ${badgeTop} + ${BADGE_GAP}px)` : "auto",
+    transform: `translateX(${-x * 100}%)`,
+  });
+}
+
+function makeDraggable(badge) {
+  Object.assign(badge.style, { pointerEvents: "auto", cursor: "grab", touchAction: "none", userSelect: "none" });
+  badge.title = "אפשר לגרור למקום אחר";
+  let grab = null;                 // where inside the badge the pointer holds it
+  badge.addEventListener("mousedown", (e) => e.preventDefault());   // the message box keeps the focus
+  badge.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    const r = badge.getBoundingClientRect();
+    grab = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    badge.setPointerCapture(e.pointerId);
+    badge.style.cursor = "grabbing";
+  });
+  badge.addEventListener("pointermove", (e) => {
+    if (!grab) return;
+    const part = (at, free) => (free > 0 ? Math.min(1, Math.max(0, at / free)) : 0);
+    badgePos = {
+      x: part(e.clientX - grab.dx, document.documentElement.clientWidth - badge.offsetWidth),
+      y: part(e.clientY - grab.dy, document.documentElement.clientHeight - badge.offsetHeight),
+    };
+    placeBadge();
+  });
+  const drop = () => {
+    if (!grab) return;
+    grab = null;
+    badge.style.cursor = "grab";
+    try {
+      if (badgePos) localStorage.setItem(BADGE_POS_KEY, JSON.stringify(badgePos));
+    } catch { /* storage blocked: the place is kept until the page is closed */ }
+  };
+  badge.addEventListener("pointerup", drop);
+  badge.addEventListener("pointercancel", drop);
+  placeBadge();
+}
+
 function setBadge(text, color) {
   const show = () => {
     let b = document.getElementById("ag-badge");
@@ -107,6 +174,7 @@ function setBadge(text, color) {
         "position:fixed;bottom:12px;left:12px;z-index:2147483647;padding:6px 10px;" +
         "border-radius:6px;font:13px sans-serif;color:#fff;direction:rtl;pointer-events:none";
       document.body.appendChild(b);
+      makeDraggable(b);
     }
     b.textContent = "AgentGuard: " + text;
     b.style.background = { green: "#1a7f37", amber: "#b26b00", red: "#c62828" }[color] || "#444";
@@ -390,6 +458,7 @@ function renderChips() {
       "position:fixed;bottom:48px;left:12px;z-index:2147483647;display:flex;flex-direction:column;" +
       "align-items:flex-start;gap:6px;max-width:calc(100vw - 24px);direction:rtl;font:13px sans-serif";
     document.body.appendChild(bar);
+    placeBadge();
   }
   const sendBtn = document.createElement("button");   // the site's own button stays disabled while the box is empty
   sendBtn.type = "button";

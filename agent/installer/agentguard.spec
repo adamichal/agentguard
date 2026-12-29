@@ -1,5 +1,5 @@
 # PyInstaller spec: two programs from one source tree.   pyinstaller agent/installer/agentguard.spec
-#   agentguard-agent.exe  the tray agent (also runs its child processes: --module agent.worker_ui / agent.desktop.capture)
+#   agentguard-agent.exe  the tray agent (also runs its child processes: --module agent.worker_ui / agent.desktop.capture / agent.desktop.badge_window)
 #   agentguard-relay.exe  the Native Messaging host Chrome/Edge start (thin stdin/stdout <-> named pipe bridge)
 # Built and smoke-tested 17.12 (agent --mock --headless + relay hello/scan_text over the pipe). Build OUTSIDE OneDrive (it locks files):
 #   pyinstaller agent/installer/agentguard.spec --noconfirm --distpath %LOCALAPPDATA%\agentguard_build\dist --workpath %LOCALAPPDATA%\agentguard_build\work
@@ -19,7 +19,7 @@ datas = [
 hidden = ["webview", "pystray._win32", "win32clipboard", "pynput.keyboard._win32", "pynput.mouse._win32",
           "engine.adapters.docx", "engine.adapters.pdf", "engine.adapters.xlsx", "engine.adapters.xlsx.adapter", "openpyxl",
           "engine.detect", "engine.detect.hybrid_detector", "engine.detect.dicta_ner", "engine.detect.entities", "engine.detect.injection",
-          "engine.detect.lexicon", "engine.detect.patterns", "engine.plan", "engine.plan.pseudonym_planner", "engine.vault.panel", "agent.worker_ui", "agent.worker_ui.__main__", "agent.worker_ui.api", "agent.desktop.capture",
+          "engine.detect.lexicon", "engine.detect.patterns", "engine.plan", "engine.plan.pseudonym_planner", "engine.vault.panel", "agent.worker_ui", "agent.worker_ui.__main__", "agent.worker_ui.api", "agent.desktop.capture", "agent.desktop.badge_window",
           "agentguard_reporter", "agentguard_reporter.reporter", "agentguard_reporter.transport", "agentguard_reporter.event_queue",
           "agentguard_reporter.protector"]
 
