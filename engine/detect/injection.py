@@ -121,12 +121,15 @@ _GENERATOR = re.compile(r"(?:generated\s+by\s+)?(?:python-docx|openpyxl|xlsxwrit
                         r"wps\s+office|apache\s+poi|pages|numbers)(?:[\s/.\d-]*)", re.I)
 
 
+_LOCALE = re.compile(r"[a-z]{2,3}(?:[-_][A-Za-z]{2,4}){0,2}")   # the file's language ("en-US", "he-IL"): not a finding
+
+
 def find_hidden(seg: Segment) -> list[RawHit]:
     """Every hidden segment is reported once, whole. Comments and metadata are lower risk. A metadata value that is
     only a program name (python-docx, Microsoft Office Word ...) is not reported; a person or a company still is."""
     if not seg.hidden or not seg.text.strip():
         return []
-    if seg.hidden_reason == "metadata" and _GENERATOR.fullmatch(seg.text.strip()):
+    if seg.hidden_reason == "metadata" and (_GENERATOR.fullmatch(seg.text.strip()) or _LOCALE.fullmatch(seg.text.strip())):
         return []
     s, e = 0, len(seg.text)
     while s < e and seg.text[s].isspace():

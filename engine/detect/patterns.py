@@ -90,7 +90,10 @@ IBAN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){10,30}(?![A
 CARD_RE = re.compile(r"(?<!\d)(?<!\d-)(?:\d[ -]?){12,18}\d(?![\d-])")
 # 9 digits as one run, as 8 + "-" + check digit, or in groups of 3 (123-456-782 / 123 456 782); never part of a
 # longer digit run. Only the check digit decides whether it is an ID, not a word before it.
-ID_RE = re.compile(r"(?<!\d)(?<!\d[- ])(?:\d{9}|\d{8}-\d|\d{3}([- ])\d{3}\1\d{3}|\d{5,8})(?![\d]|[- ]\d)")
+# The space/hyphen guards belong to the grouped form only: a plain 9-digit ID followed by " 050-..." or " 2026" is still
+# an ID (review on #40). Grouped digits followed by a currency are an amount ("סכום 123 456 782 ₪"), not an ID.
+ID_RE = re.compile(r"(?<!\d)(?<!\d-)(?:(?:\d{9}|\d{8}-\d|\d{5,8})(?![\d-])"
+                   r"|(?<!\d )\d{3}([- ])\d{3}\1\d{3}(?!\d|[- ]\d)(?!\s*(?:₪|ש\"ח|ש״ח|שקל|NIS|ILS|\$|€|£)))")
 # Israeli phones: mobile 05X, landline 02/03/04/08/09, 07X VOIP, 1-700/1-800, +972
 PHONE_RE = re.compile(
     r"(?<![\d+])(?:"

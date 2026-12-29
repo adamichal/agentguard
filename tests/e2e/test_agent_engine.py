@@ -192,13 +192,13 @@ def test_restore_window_path_without_conversation_id(home, svc):
     assert VALID_ID in text and n == 1
 
 
-def test_restore_with_a_chat_id_that_knows_none_of_the_tokens_falls_back_to_the_tokens(home, svc):
-    """A new chat keeps its tokens under "new:<uuid>" until the second message; the page already shows the real id
-    (or was reloaded and lost the temporary one). The answer must still be restored (live ChatGPT run, 24.12)."""
+def test_restore_with_a_chat_id_that_knows_none_of_the_tokens_restores_nothing(home, svc):
+    """No fallback to other chats (review on #40): a new chat's first answer is restored with its temporary id, which
+    the extension keeps in sessionStorage (#33). Another chat's id never gets those values."""
     a = svc.scan_for_nm("chatgpt", f"ת\"ז {VALID_ID}", [], conversation_id="new:5f0e")
     token = re.search(r"ID_\d{3}", a.text).group(0)
-    text, n = svc.restore(f"ת\"ז: {token}", "chatgpt", "6b2cc6d0-real-id")
-    assert VALID_ID in text and n == 1
+    assert svc.restore(token, "chatgpt", "6b2cc6d0-real-id") == (token, 0)
+    assert svc.restore(token, "chatgpt", "new:5f0e") == (VALID_ID, 1)
 
 
 def test_an_old_chat_that_knows_none_of_the_tokens_does_not_get_another_chats_values(home, svc):

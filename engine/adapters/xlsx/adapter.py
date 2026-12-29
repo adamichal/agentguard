@@ -36,6 +36,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+from urllib.parse import quote, unquote
 
 from agentguard_contracts import (ApplyResult, Coverage, EditPlan, ErrorInfo, ExtractResult, FileType,
                                   Location, Segment, UncoveredPart)
@@ -151,6 +152,9 @@ def walk(wb) -> _Walk:
             # a pivot cache keeps a full copy of the source data: not read, removed on apply
             w.uncovered.append(UncoveredPart(location=Location(file_type=FileType.XLSX, sheet=ws.title),
                                              reason="unsupported_part"))
+    if getattr(wb, "_agentguard_pivots", None):
+        # pivot caches were taken out on open (they are not written to the clean copy)
+        w.uncovered.append(UncoveredPart(location=Location(file_type=FileType.XLSX), reason="unsupported_part"))
     _defined_name_slots(w, wb, None, wb.defined_names, None)
     _custom_property_slots(w, wb)
     props = wb.properties
@@ -182,12 +186,29 @@ def _hyperlink_slots(w: _Walk, ws, cell) -> None:
         return
     loc = Location(file_type=FileType.XLSX, sheet=ws.title, cell=cell.coordinate, part="metadata")
     for field in ("target", "tooltip", "display"):
-        def set_(new, link=link, field=field):
+        value = getattr(link, field, None)
+        encoded = field == "target" and isinstance(value, str) and _url_decoded(value) != value
+        if encoded:
+            value = _url_decoded(value)   # "%D7%99%D7%A9..." in a link address is a name too (sheet row 109)
+
+        def set_(new, link=link, field=field, encoded=encoded):
+            if encoded and new:
+                new = quote(new, safe=_URL_SAFE)
             setattr(link, field, new or None)
 
         def clear(cell=cell):
             cell.hyperlink = None
-        _slot(w, getattr(link, field, None), loc, False, None, set_, clear)
+        _slot(w, value, loc, False, None, set_, clear)
+
+
+_URL_SAFE = ":/?#[]@!$&'()*+,;=%-._~"
+
+
+def _url_decoded(value: str) -> str:
+    try:
+        return unquote(value, errors="strict")
+    except UnicodeDecodeError:
+        return value
 
 
 def _validation_slots(w: _Walk, ws, sh_reason) -> None:
@@ -342,6 +363,7 @@ def raw_residues(path: Path, removed: dict[str, str]):
     with zipfile.ZipFile(path) as z:
         texts = [(name, doc_ops._norm(html.unescape(z.read(name).decode("utf-8", "replace"))))
                  for name in z.namelist() if name.endswith((".xml", ".rels", ".vml"))]
+    texts += [(name, doc_ops._norm(_url_decoded(text))) for name, text in texts if "%" in text]   # link addresses
     found: list[Residue] = []
     for key, value in removed.items():
         pattern = _raw_pattern(value, key)
@@ -469,6 +491,43 @@ class XlsxOpenError(Exception):
         self.info = info
 
 
+_PIVOT_PART = re.compile(r"^xl/(?:pivotCache|pivotTables)/")
+
+
+def _without_pivots(path: Path):
+    """(file to load, pivot sheets) with every pivot table and pivot cache taken out before openpyxl reads the file.
+    A pivot cache keeps a full copy of the source rows, and openpyxl fails on many pivots Excel writes, so no clean
+    copy was made at all (sheet row 115). The pivot's output cells are ordinary cells and are still read."""
+    import io  # noqa: PLC0415
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+            if not any(_PIVOT_PART.match(n) for n in names):
+                return str(path), []
+            parts = {n: z.read(n) for n in names}
+    except (zipfile.BadZipFile, OSError):
+        return str(path), []
+    pivot_sheets: list[str] = []
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in parts.items():
+            if _PIVOT_PART.match(name):
+                continue
+            if name == "xl/workbook.xml":
+                data = re.sub(rb"<(?:\w+:)?pivotCaches\b.*?</(?:\w+:)?pivotCaches>|<(?:\w+:)?pivotCaches\s*/>", b"",
+                              data, flags=re.S)
+            elif name.endswith(".rels"):
+                kept = re.sub(rb"<Relationship\b[^>]*?/pivot(?:CacheDefinition|Table)\"[^>]*/>", b"", data)
+                if kept != data and name.startswith("xl/worksheets/_rels/"):
+                    pivot_sheets.append(name.rsplit("/", 1)[1].removesuffix(".rels"))
+                data = kept
+            elif name == "[Content_Types].xml":
+                data = re.sub(rb"<Override\b[^>]*PartName=\"/xl/(?:pivotCache|pivotTables)/[^>]*/>", b"", data)
+            z.writestr(name, data)
+    out.seek(0)
+    return out, pivot_sheets or ["?"]
+
+
 def open_xlsx(path: Path):
     import openpyxl  # noqa: PLC0415
     path = Path(path)
@@ -480,8 +539,11 @@ def open_xlsx(path: Path):
         if "EncryptedPackage".encode("utf-16-le") in path.read_bytes():
             raise XlsxOpenError(ErrorInfo(code="encrypted_file", message="password-protected Excel file"))
         raise XlsxOpenError(ErrorInfo(code="unsupported_type", message="old binary .xls, not .xlsx"))
+    source, had_pivots = _without_pivots(path)
     try:
-        return openpyxl.load_workbook(str(path), data_only=False, keep_vba=False, keep_links=False)
+        wb = openpyxl.load_workbook(source, data_only=False, keep_vba=False, keep_links=False)
+        wb._agentguard_pivots = had_pivots
+        return wb
     except (zipfile.BadZipFile, KeyError, ValueError, OSError) as e:
         raise XlsxOpenError(ErrorInfo(code="corrupt_file", message=f"not a valid .xlsx: {type(e).__name__}")) from e
     except Exception as e:

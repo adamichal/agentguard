@@ -369,3 +369,82 @@ def test_formulas_that_do_not_read_a_changed_number_stay(tmp_path):
     out = openpyxl.load_workbook(res.output_path).active
     assert out["B1"].value != 18500 and out["B2"].value == DERIVED_LABEL and out["D1"].value == DERIVED_LABEL
     assert out["A3"].value == "=A1+A2" and out["C1"].value == "=COUNTA(A:A)"
+
+
+# ---------------------------------------------------------------- test sheet rows 105, 108, 109, 115 (29.12)
+def _protect(src: Path, out: Path):
+    from engine.plan.pseudonym_planner import protect_file
+    return protect_file(src, out)
+
+
+def _raw_text_decoded(path: Path) -> str:
+    import html
+    import zipfile
+    from urllib.parse import unquote
+    with zipfile.ZipFile(path) as z:
+        raw = " ".join(html.unescape(z.read(n).decode("utf-8", "replace")) for n in z.namelist()
+                       if n.endswith((".xml", ".rels", ".vml")))
+    return raw + " " + unquote(raw)
+
+
+def test_row_115_pivot_chart_and_image_give_a_clean_copy(tmp_path):
+    """A pivot table (cache with every source row), a chart titled with a name and an image: the clean copy is made,
+    the pivot cache is gone, the chart title is cleared, coverage is partial (the image is not read)."""
+    import zipfile
+    src = Path(__file__).parent / "data" / "pivot_chart_image.xlsx"
+    with zipfile.ZipFile(src) as z:
+        assert any(n.startswith("xl/pivotCache/") for n in z.namelist())
+    out = tmp_path / "clean.xlsx"
+    r = _protect(src, out)
+    assert r["coverage"] == "partial" and r["result"].error is None and r["result"].residue_check_passed
+    with zipfile.ZipFile(out) as z:
+        assert not [n for n in z.namelist() if "pivot" in n.lower()]
+    raw = _raw_text_decoded(out)
+    for name in ("ישראל ישראלי", "משה כהן", "דנה לוי"):
+        assert name not in raw
+
+
+def test_row_109_link_address_tooltip_and_dropdown_are_cleaned(tmp_path):
+    from openpyxl.worksheet.datavalidation import DataValidation
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["שם", "מייל"])
+    ws.append(["ישראל ישראלי", "israel.israeli@example.com"])
+    ws["B2"].hyperlink = "mailto:israel.israeli@example.com"
+    ws["A2"].hyperlink = "https://crm.example.com/c?name=ישראל ישראלי&id=123456782"
+    ws["A2"].hyperlink.tooltip = "כרטיס של ישראל ישראלי"
+    ws["C2"] = "פרופיל"
+    ws["C2"].hyperlink = "https://crm.example.com/c/%D7%99%D7%A9%D7%A8%D7%90%D7%9C%20%D7%99%D7%A9%D7%A8%D7%90%D7%9C%D7%99"
+    dv = DataValidation(type="list", formula1='"ישראל ישראלי,משה כהן"')
+    ws.add_data_validation(dv)
+    dv.add("D2")
+    src, out = tmp_path / "links.xlsx", tmp_path / "clean.xlsx"
+    wb.save(src)
+    r = _protect(src, out)
+    assert r["result"].residue_check_passed and r["result"].error is None
+    raw = _raw_text_decoded(out)
+    for value in ("ישראל ישראלי", "israel.israeli@example.com", "123456782", "משה כהן", "%D7%99%D7%A9"):
+        assert value not in raw, value
+    assert openpyxl.load_workbook(out).active["C2"].hyperlink.target.startswith("https://crm.example.com/c/")
+
+
+def test_rows_105_108_hidden_and_very_hidden_sheets_and_comments_are_removed(tmp_path):
+    from openpyxl.comments import Comment
+    wb = openpyxl.Workbook()
+    wb.active["A1"] = "לקוח"
+    wb.active["A1"].comment = Comment("לקוח: ישראל ישראלי, טלפון 050-1234567", "מנהל")
+    hidden = wb.create_sheet("סודי")
+    hidden.sheet_state = "hidden"
+    hidden["A1"] = "משה כהן 050-7654321"
+    very = wb.create_sheet("vh")
+    very.sheet_state = "veryHidden"
+    very["A1"] = "ת\"ז 123456782"
+    src, out = tmp_path / "hidden.xlsx", tmp_path / "clean.xlsx"
+    wb.save(src)
+    r = _protect(src, out)
+    assert r["result"].residue_check_passed and r["result"].hidden_removed >= 3
+    clean = openpyxl.load_workbook(out)
+    assert clean.sheetnames == [wb.active.title] and clean.active["A1"].comment is None
+    raw = _raw_text_decoded(out)
+    for value in ("ישראל ישראלי", "050-1234567", "משה כהן", "123456782", "סודי"):
+        assert value not in raw, value
