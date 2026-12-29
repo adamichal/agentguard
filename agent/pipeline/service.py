@@ -326,6 +326,10 @@ class AgentService:
                 res = vault.restore(text, DEVICE_SCOPE)
             elif mode == "conversation" and conversation_id and app:
                 res = vault.restore(text, conversation_scope(app, conversation_id))
+            elif mode == "conversation" and app:
+                # A page that sends no chat id (nothing was sent in it yet): picking a chat by the tokens could show
+                # another chat's value (ID_001 is in many chats). The token stays (review on #40: safer than a wrong value).
+                return text, 0
             else:
                 auto = getattr(vault, "restore_auto", None)          # job scope or unknown chat: pick by the tokens
                 if auto is None:

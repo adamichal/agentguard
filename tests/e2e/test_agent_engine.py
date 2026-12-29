@@ -201,6 +201,15 @@ def test_restore_with_a_chat_id_that_knows_none_of_the_tokens_restores_nothing(h
     assert svc.restore(token, "chatgpt", "new:5f0e") == (VALID_ID, 1)
 
 
+def test_a_browser_page_without_a_chat_id_restores_nothing(home, svc):
+    """The page sent no chat id: the agent does not pick a chat by the tokens (review on #40), the token stays."""
+    a = svc.scan_for_nm("chatgpt", f"ת\"ז {VALID_ID}", [], conversation_id="c-one")
+    token = re.search(r"ID_\d{3}", a.text).group(0)
+    assert svc.restore(token, "chatgpt", None) == (token, 0)
+    assert svc.restore(token, "chatgpt", "c-one") == (VALID_ID, 1)
+    assert svc.restore(token)[0] == VALID_ID              # the restore window (no app) still picks by the tokens
+
+
 def test_an_old_chat_that_knows_none_of_the_tokens_does_not_get_another_chats_values(home, svc):
     """Edge case 7: the chat's mappings expired (or it never had them); another OLD chat has ID_001. No fallback."""
     svc.scan_for_nm("chatgpt", f"ת\"ז {VALID_ID}", [], conversation_id="other-old-chat")

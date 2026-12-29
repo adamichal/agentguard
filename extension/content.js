@@ -85,7 +85,7 @@ function restoreConversation() {
   // ChatGPT shows the first answer before the URL gets the chat's id: the answer belongs to the new chat we just sent in
   // (its temporary id). Asking without an id let the agent guess by the tokens, and ID_001 is in many chats (29.12).
   if (tempId && lastSentId === tempId) return { conversation_id: tempId };
-  return null;                       // no id: the agent picks the scope from the tokens
+  return null;                       // no id: the agent restores nothing (it does not guess the chat)
 }
 
 if (SITE) setInterval(watchUrl, 1000);   // notice the moment the site gives a new chat its id
@@ -671,6 +671,7 @@ const RESTORE_QUIET_MS = 1200;      // the answer is still streaming until the p
 let restoreTimer = null;
 let restoring = false;
 const tried = new WeakMap();      // text node -> the text we last sent for it
+const triedSplit = new WeakMap(); // first text node of a split token -> what we last asked for it
 
 // Editable text is never touched (the message box, an editable draft inside an answer): the site saves what changes there,
 // so the original values would leave the machine. There the employee uses the restore window.
@@ -805,6 +806,9 @@ async function restoreAnswers() {
     // Tokens split over several text nodes: ask for the token alone, then put the value back across the nodes.
     // Last first, so an earlier token's offsets in the same node stay right.
     for (const split of splitTokens(answerRoots()).reverse()) {
+      const key = (conversation?.conversation_id ?? "") + "\u0000" + split.token + "\u0000" + split.texts.join("\u0001");
+      if (triedSplit.get(split.parts[0].node) === key) continue;      // asked already, nothing changed since
+      triedSplit.set(split.parts[0].node, key);
       try {
         const res = await AG_CLIENT.restore({ app: SITE.app, text: split.token, conversation });
         asked++;
