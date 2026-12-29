@@ -393,6 +393,7 @@ function renderChips() {
   }
   const sendBtn = document.createElement("button");   // the site's own button stays disabled while the box is empty
   sendBtn.type = "button";
+  sendBtn.id = "ag-send-only";
   sendBtn.textContent = "שלח בלי להוסיף פרומפט";
   sendBtn.style.cssText = "border:0;border-radius:14px;padding:3px 12px;background:#1a7f37;color:#fff;cursor:pointer";
   sendBtn.addEventListener("click", (ev) => {
@@ -423,6 +424,16 @@ function renderChips() {
     chip.appendChild(x);
     return chip;
   }));
+  syncSendOnly();
+}
+
+// "Send without adding a prompt" only makes sense while the box is empty. Once there is text, the normal send (Enter or the
+// site's own button) is intercepted and scans the text together with the held files, so the extra button is hidden.
+function syncSendOnly() {
+  const btn = document.getElementById("ag-send-only");
+  if (!btn) return;
+  const box = findBox();
+  btn.style.display = box && norm(getText(box)) ? "none" : "";
 }
 
 function holdFiles(files) {
@@ -681,6 +692,11 @@ function main() {
   document.addEventListener("change", onFilePicked, true);
   document.addEventListener("drop", onDrop, true);
   document.addEventListener("paste", onPaste, true);
+
+  // the "send without a prompt" button follows what is in the box (typing, clearing, the site emptying it after a send)
+  document.addEventListener("input", syncSendOnly, true);
+  document.addEventListener("keyup", syncSendOnly, true);
+  setInterval(syncSendOnly, 500);
 }
 
 main();
