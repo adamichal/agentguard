@@ -76,6 +76,36 @@ await test("the site changes the URL while the message is still being sent", asy
   assert.equal(page.startSend().previous_conversation_id, first.conversation_id);
 });
 
+await test("ChatGPT: the first answer comes before the chat has its id - it is restored with the temporary id", async () => {
+  const page = openPage("/");
+  const first = page.startSend();
+  page.run("markDelivered()");
+  await page.answer("hello PERSON_001");         // the URL is still "/"
+  assert.deepEqual(page.asked, [first.conversation_id]);
+  page.location.pathname = "/chat/abc";           // the id arrives: same chat, same temporary scope, no new request
+  page.run("watchUrl()");
+  await page.run("restoreAnswers()");
+  assert.deepEqual(page.asked, [first.conversation_id]);
+  assert.equal(page.startSend().previous_conversation_id, first.conversation_id);
+});
+
+await test("a new chat opened after another one never asks with the old temporary id", async () => {
+  const page = openPage("/");
+  const first = page.startSend();
+  page.run("markDelivered()");
+  page.location.pathname = "/chat/abc";
+  page.run("watchUrl()");
+  page.location.pathname = "/";                   // a second new chat, nothing sent in it yet
+  page.run("watchUrl()");
+  await page.answer("hello PERSON_001");
+  assert.deepEqual(page.asked, [null]);
+  const second = page.startSend();
+  assert.notEqual(second.conversation_id, first.conversation_id);
+  page.run("markDelivered()");
+  await page.answer("bye PERSON_001");
+  assert.equal(page.asked.at(-1), second.conversation_id);
+});
+
 await test("another chat never gets the temporary id of the new one", async () => {
   const page = openPage("/new");
   page.startSend();

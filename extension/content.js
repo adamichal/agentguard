@@ -77,7 +77,11 @@ function nextConversation() {
 // Until the second message moves the tokens to the real id, the agent still keeps them under the temporary one.
 function restoreConversation() {
   watchUrl();
-  return urlId ? { conversation_id: rebindFrom ?? urlId } : null;   // no id: the agent picks the scope from the tokens
+  if (urlId) return { conversation_id: rebindFrom ?? urlId };
+  // ChatGPT shows the first answer before the URL gets the chat's id: the answer belongs to the new chat we just sent in
+  // (its temporary id). Asking without an id let the agent guess by the tokens, and ID_001 is in many chats (29.12).
+  if (tempId && lastSentId === tempId) return { conversation_id: tempId };
+  return null;                       // no id: the agent picks the scope from the tokens
 }
 
 if (SITE) setInterval(watchUrl, 1000);   // notice the moment the site gives a new chat its id
@@ -702,8 +706,9 @@ async function restoreAnswers() {
     let asked = 0, replaced = 0;
     for (const node of answerTextNodes()) {
       const before = node.nodeValue;
-      if (tried.get(node) === before) continue;      // already asked about exactly this text
-      tried.set(node, before);
+      const key = (conversation?.conversation_id ?? "") + "\u0000" + before;
+      if (tried.get(node) === key) continue;         // already asked about exactly this text in this chat
+      tried.set(node, key);                          // the chat's id can still change (new chat): then ask again
       try {
         const res = await AG_CLIENT.restore({ app: SITE.app, text: before, conversation });
         asked++;
