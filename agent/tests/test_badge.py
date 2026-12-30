@@ -163,9 +163,23 @@ def test_busy_notice_shows_while_preparing_too_but_not_while_the_approval_window
     assert get("waiting_for_employee") == B.VIEWS["waiting_for_employee"]    # the notice is gone: the window is open
     now.t += 60                                                              # the employee takes a minute to decide
     assert get("waiting_for_employee") == B.VIEWS["waiting_for_employee"]
-    assert get("preparing") == B.VIEWS["active"]                             # a new stage has its own second
+    assert get("preparing") == B.VIEWS["preparing"]                          # never green here: the send is still held
     now.t += 1.5
     assert get("preparing") == B.BUSY_VIEW
+
+
+def test_badge_does_not_turn_green_between_a_long_scan_and_preparing():
+    now = FakeNow()
+    clock = B.StageClock(now)
+    get = lambda stage: badge_state("running", {"claude_desktop": stage}, clock)["apps"]["claude_desktop"]  # noqa: E731
+    get("scanning")
+    now.t += 5
+    assert get("scanning") == B.BUSY_VIEW
+    assert get("preparing") == B.BUSY_VIEW                                   # nothing to approve: still the same work
+    assert get("active") == B.VIEWS["active"]
+    assert get("scanning") == B.VIEWS["active"]                              # the next message has its own second
+    now.t += 0.3
+    assert get("preparing") == B.VIEWS["active"]                             # a short message shows nothing new
 
 
 def test_busy_notice_closes_on_error_cancel_timeout_and_when_capture_goes_down():

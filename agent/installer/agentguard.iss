@@ -87,20 +87,23 @@ begin
   end;
 end;
 
-function InitializeUninstall: Boolean;
+// Runs after the employee confirmed the uninstall. (InitializeUninstall runs before that question, and answering "No"
+// would leave the agent stopped.)
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Script, AppDir: String;
   Rc: Integer;
 begin
-  Result := True;
+  if CurUninstallStep <> usAppMutexCheck then Exit;
   AppDir := RemoveBackslash(ExtractFilePath(ExpandConstant('{uninstallexe}')));   // the install folder
   Script := AppDir + '\stop-agent.ps1';
   if not FileExists(Script) then Exit;
   Rc := RunStopScript(Script, AppDir);
   if (Rc <> 0) and (Rc <> 10) then
   begin
-    MsgBox('AgentGuard is running and could not be closed. Quit it from the tray icon and run the uninstaller again.', mbError, MB_OK);
-    Result := False;
+    if not UninstallSilent then      // nobody is there to click in a silent uninstall
+      MsgBox('AgentGuard is running and could not be closed. Quit it from the tray icon and run the uninstaller again.', mbError, MB_OK);
+    Abort;
   end;
 end;
 

@@ -96,4 +96,4 @@ def test_setup_script_runs_it_before_copying_and_restarts_after_a_silent_install
     iss = (SCRIPT.parent / "agentguard.iss").read_text(encoding="utf-8-sig")
     assert "function PrepareToInstall" in iss and "stop-agent.ps1" in iss        # stops it before any file is copied
     assert "WizardSilent" in iss and "StartAgent" in iss                         # a silent update starts it again
-    assert "function InitializeUninstall" in iss                                  # the uninstaller stops it too
+    assert "procedure CurUninstallStepChanged" in iss                                  # the uninstaller stops it too

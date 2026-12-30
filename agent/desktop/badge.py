@@ -65,24 +65,32 @@ def spinner_frame(now: float) -> int:
 
 
 class StageClock:
-    """How long each app has been in its current stage. Only stage names and times, never content."""
+    """How long each app has been working without a break. Scanning and then preparing is one stretch; the approval
+    window breaks it. Only stage names and times, never content."""
 
     def __init__(self, now: Callable[[], float] = time.monotonic):
         self._now = now
-        self._seen: dict[str, tuple[str, float]] = {}
+        self._seen: dict[str, tuple[str, float, bool]] = {}      # app -> stage, start of the stretch, after an approval
+
+    def _update(self, app: str, stage: str) -> tuple[str, float, bool]:
+        prev, since, _ = self._seen.get(app, ("", 0.0, False))
+        if prev != stage:
+            if not (prev == "scanning" and stage == "preparing"):
+                since = self._now()
+            self._seen[app] = (stage, since, prev == "waiting_for_employee" and stage == "preparing")
+        return self._seen[app]
 
     def seconds_in(self, app: str, stage: str) -> float:
-        now = self._now()
-        seen = self._seen.get(app)
-        if seen is None or seen[0] != stage:
-            self._seen[app] = (stage, now)
-            return 0.0
-        return now - seen[1]
+        return self._now() - self._update(app, stage)[1]
+
+    def after_approval(self, app: str, stage: str) -> bool:
+        return self._update(app, stage)[2]
 
 
 def badge_state(capture_status: str, desktop_state: dict[str, str], clock: StageClock | None = None) -> dict:
     """What the badge process needs: a view for every app, and the default for an app that sent nothing yet.
-    With a `clock`, the busy notice appears only after BUSY_DELAY seconds in the stage (without one, at once)."""
+    With a `clock`, the busy notice appears only after BUSY_DELAY seconds of work (without one, at once).
+    Once the badge left green it stays off green until the job ends: green means "done", and the send is still held."""
     if capture_status != "running":
         return {"default": DOWN, "apps": {}}
     apps: dict[str, View] = {}
@@ -91,7 +99,10 @@ def badge_state(capture_status: str, desktop_state: dict[str, str], clock: Stage
             continue
         waited = clock.seconds_in(app, stage) if clock else BUSY_DELAY
         if stage in BUSY_STAGES:
-            apps[app] = BUSY_VIEW if waited >= BUSY_DELAY else VIEWS["active"]
+            if waited >= BUSY_DELAY:
+                apps[app] = BUSY_VIEW
+            else:
+                apps[app] = VIEWS["preparing" if clock.after_approval(app, stage) else "active"]
         else:
             apps[app] = VIEWS[stage]
     return {"default": VIEWS["active"], "apps": apps}

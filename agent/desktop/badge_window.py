@@ -157,7 +157,8 @@ class Badge:
         if frame != self.frame:
             self.frame = frame
             self.picture = ImageWin.Dib(B.picture(self.view[1], self.size, self.scale, frame))
-            win32gui.InvalidateRect(self.hwnd, None, False)
+            right = self.size[0] - round(B.SIDE * self.scale)      # only the icon: redrawing the text would flicker
+            win32gui.InvalidateRect(self.hwnd, (right - round(B.ICON * self.scale) - 1, 0, right + 1, self.size[1]), False)
 
     def _move(self) -> None:
         hwnd, app = self.target
