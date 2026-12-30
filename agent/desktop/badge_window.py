@@ -10,6 +10,7 @@ import ctypes
 import json
 import sys
 import threading
+import time
 from ctypes import wintypes
 from pathlib import Path
 
@@ -68,6 +69,7 @@ class Badge:
         self.look = None                               # (view, scale) the font and size were made for
         self.scale, self.size, self.font, self.shown = 1.0, (0, 0), None, False
         self.picture, self.text_left, self.text_width = None, 0, 0
+        self.frame = 0                                 # the turn of the spinner while the busy notice shows
         wc = win32gui.WNDCLASS()
         wc.lpszClassName = "AgentGuardBadge"
         wc.hInstance = win32api.GetModuleHandle(None)
@@ -121,6 +123,7 @@ class Badge:
             return False
         look = (tuple(view), scale_of(hwnd))
         if look == self.look:
+            self._spin()
             return True
         self.look, self.view, self.scale = look, look[0], look[1]
         if self.font:
@@ -137,13 +140,24 @@ class Badge:
         self.text_left, width = B.text_left_and_width(tw, self.scale)
         self.text_width = tw
         self.size = width, round(B.HEIGHT * self.scale)
-        self.picture = ImageWin.Dib(B.picture(self.view[1], self.size, self.scale))
+        self.frame = B.spinner_frame(time.monotonic())
+        self.picture = ImageWin.Dib(B.picture(self.view[1], self.size, self.scale, self.frame))
         d = self.size[1]                               # a pill: the ends are half circles
         win32gui.SetWindowPos(self.hwnd, 0, 0, 0, *self.size,
                               win32con.SWP_NOMOVE | win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
         win32gui.SetWindowRgn(self.hwnd, win32gui.CreateRoundRectRgn(0, 0, self.size[0] + 1, self.size[1] + 1, d, d), True)
         win32gui.InvalidateRect(self.hwnd, None, True)
         return True
+
+    def _spin(self) -> None:
+        """Turn the spinner of the busy notice. Only the picture is redrawn: the window keeps its size and place."""
+        if not self.view or self.view[1] != "busy":
+            return
+        frame = B.spinner_frame(time.monotonic())
+        if frame != self.frame:
+            self.frame = frame
+            self.picture = ImageWin.Dib(B.picture(self.view[1], self.size, self.scale, frame))
+            win32gui.InvalidateRect(self.hwnd, None, False)
 
     def _move(self) -> None:
         hwnd, app = self.target
@@ -181,7 +195,7 @@ class Badge:
 
     # ---------------------------------------------------------------- paint
     def _text(self) -> str:
-        return f"AgentGuard: {self.view[0]}"
+        return B.label(self.view)
 
     def _paint(self, hwnd, *_):
         dc, ps = win32gui.BeginPaint(hwnd)
@@ -190,7 +204,7 @@ class Badge:
             rect = (self.text_left, 0, self.text_left + self.text_width, self.size[1])
             old = win32gui.SelectObject(dc, self.font)
             win32gui.SetBkMode(dc, win32con.TRANSPARENT)
-            win32gui.SetTextColor(dc, rgb(B.LOOKS[self.view[1]][1]))
+            win32gui.SetTextColor(dc, rgb(B.look_of(self.view[1])[1]))
             win32gui.DrawText(dc, self._text(), -1, rect, TEXT_FLAGS)
             win32gui.SelectObject(dc, old)
         win32gui.EndPaint(hwnd, ps)
