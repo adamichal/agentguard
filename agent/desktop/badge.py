@@ -9,6 +9,7 @@ import json
 import logging
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -40,12 +41,71 @@ VIEWS: dict[str, View] = {
 }
 DOWN: View = ("ההגנה כבויה, מתחבר מחדש", "red")
 
+# While the agent scans, or prepares the clean files, for longer than BUSY_DELAY seconds the badge turns into a "still
+# working" notice with a spinner: the employee must not click away or send again. Shorter jobs show nothing new, so a
+# short message does not make the badge flash. Only the desktop apps: the sites show the extension's own progress.
+BUSY_STAGES = ("scanning", "preparing")
+BUSY_DELAY = 1.0
+BUSY_VIEW: View = ("AgentGuard בודק את התוכן. נא להישאר במסך הזה עד לסיום.", "busy")
+LOOK_BUSY = ("#FEF3C7", "#6E3900", "#F3D99B", "spinner")      # the amber look, with a turning ring instead of the icon
+SPIN_FRAMES, SPIN_FRAME_SECONDS = 12, 0.1
 
-def badge_state(capture_status: str, desktop_state: dict[str, str]) -> dict:
-    """What the badge process needs: a view for every app, and the default for an app that sent nothing yet."""
+
+def look_of(colour: str) -> tuple[str, str, str, str]:
+    return LOOK_BUSY if colour == "busy" else LOOKS[colour]
+
+
+def label(view: View) -> str:
+    """The text on the badge. The busy text already starts with the name."""
+    return view[0] if view[1] == "busy" else f"AgentGuard: {view[0]}"
+
+
+def spinner_frame(now: float) -> int:
+    return int(round(now / SPIN_FRAME_SECONDS, 6)) % SPIN_FRAMES
+
+
+class StageClock:
+    """How long each app has been working without a break. Scanning and then preparing is one stretch; the approval
+    window breaks it. Only stage names and times, never content."""
+
+    def __init__(self, now: Callable[[], float] = time.monotonic):
+        self._now = now
+        self._seen: dict[str, tuple[str, float, bool]] = {}      # app -> stage, start of the stretch, after an approval
+
+    def _update(self, app: str, stage: str) -> tuple[str, float, bool]:
+        prev, since, _ = self._seen.get(app, ("", 0.0, False))
+        if prev != stage:
+            if not (prev == "scanning" and stage == "preparing"):
+                since = self._now()
+            self._seen[app] = (stage, since, prev == "waiting_for_employee" and stage == "preparing")
+        return self._seen[app]
+
+    def seconds_in(self, app: str, stage: str) -> float:
+        return self._now() - self._update(app, stage)[1]
+
+    def after_approval(self, app: str, stage: str) -> bool:
+        return self._update(app, stage)[2]
+
+
+def badge_state(capture_status: str, desktop_state: dict[str, str], clock: StageClock | None = None) -> dict:
+    """What the badge process needs: a view for every app, and the default for an app that sent nothing yet.
+    With a `clock`, the busy notice appears only after BUSY_DELAY seconds of work (without one, at once).
+    Once the badge left green it stays off green until the job ends: green means "done", and the send is still held."""
     if capture_status != "running":
         return {"default": DOWN, "apps": {}}
-    return {"default": VIEWS["active"], "apps": {app: VIEWS[s] for app, s in dict(desktop_state).items() if s in VIEWS}}
+    apps: dict[str, View] = {}
+    for app, stage in dict(desktop_state).items():
+        if stage not in VIEWS:
+            continue
+        waited = clock.seconds_in(app, stage) if clock else BUSY_DELAY
+        if stage in BUSY_STAGES:
+            if waited >= BUSY_DELAY:
+                apps[app] = BUSY_VIEW
+            else:
+                apps[app] = VIEWS["preparing" if clock.after_approval(app, stage) else "active"]
+        else:
+            apps[app] = VIEWS[stage]
+    return {"default": VIEWS["active"], "apps": apps}
 
 
 # ---------------------------------------------------------------- geometry
@@ -66,11 +126,11 @@ def text_left_and_width(text_width: int, scale: float) -> tuple[int, int]:
     return side, side + text_width + round(GAP * scale) + round(ICON * scale) + side
 
 
-def picture(colour: str, size: tuple[int, int], scale: float):
+def picture(colour: str, size: tuple[int, int], scale: float, frame: int = 0):
     """The badge without its text: a pill with a border and the icon (the extension's Material icons, 960 units wide).
     Drawn at 4x and scaled down so the edges are smooth."""
     from PIL import Image, ImageDraw
-    bg, fg, border, icon = LOOKS[colour]
+    bg, fg, border, icon = look_of(colour)
     k = 4
     w, h = size[0] * k, size[1] * k
     line = max(1, round(scale)) * k
@@ -83,6 +143,13 @@ def picture(colour: str, size: tuple[int, int], scale: float):
 
     def at(*points):
         return [(left + x * unit, top + y * unit) for x, y in points]
+    if icon == "spinner":                 # a ring with a darker arc that turns: SPIN_FRAMES steps make one turn
+        ring = [v for point in at((110, 110), (850, 850)) for v in point]
+        thick = max(2, round(110 * unit))
+        d.arc(ring, 0, 360, fill=border, width=thick)
+        d.arc(ring, frame % SPIN_FRAMES * (360 // SPIN_FRAMES), frame % SPIN_FRAMES * (360 // SPIN_FRAMES) + 100,
+              fill=fg, width=thick)
+        return img.resize(size, Image.LANCZOS)
     if icon == "warning":
         d.polygon(at((40, 840), (480, 80), (920, 840)), fill=fg)
         d.polygon(at((144, 780), (480, 200), (816, 780)), fill=bg)

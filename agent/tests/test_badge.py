@@ -57,7 +57,7 @@ def test_which_window_gets_the_badge():
 
 def test_state_red_when_capture_is_down():
     assert badge_state("running", {}) == {"default": ("פעיל", "green"), "apps": {}}
-    assert badge_state("running", {"claude_desktop": "scanning"})["apps"]["claude_desktop"][1] == "amber"
+    assert badge_state("running", {"claude_desktop": "waiting_for_employee"})["apps"]["claude_desktop"][1] == "amber"
     down = badge_state("down", {"claude_desktop": "active"})
     assert down["default"][1] == "red" and down["apps"] == {}
 
@@ -123,3 +123,96 @@ def test_feed_restarts_a_crashed_badge_and_survives_a_missing_program():
     time.sleep(0.2)
     assert bad._thread.is_alive()
     bad.stop()
+
+
+# ---- the "still working" notice (spinner) in the desktop apps ----------------------------------------------------
+
+class FakeNow:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_busy_notice_has_the_agreed_text_and_no_file_names_or_content():
+    assert B.BUSY_VIEW[0] == "AgentGuard בודק את התוכן. נא להישאר במסך הזה עד לסיום."
+    assert B.label(B.BUSY_VIEW) == B.BUSY_VIEW[0]                           # the name is in the text already
+    assert B.label(B.VIEWS["active"]) == "AgentGuard: פעיל"
+
+
+def test_busy_notice_appears_only_after_one_second_so_short_messages_do_not_flash():
+    now = FakeNow()
+    clock = B.StageClock(now)
+    view = lambda: badge_state("running", {"claude_desktop": "scanning"}, clock)["apps"]["claude_desktop"]  # noqa: E731
+    assert view() == B.VIEWS["active"]                                      # just started: nothing new on screen
+    now.t += 0.9
+    assert view() == B.VIEWS["active"]
+    now.t += 0.2
+    assert view() == B.BUSY_VIEW                                            # a long scan: the notice
+    assert badge_state("running", {"claude_desktop": "active"}, clock)["apps"]["claude_desktop"] == B.VIEWS["active"]
+
+
+def test_busy_notice_shows_while_preparing_too_but_not_while_the_approval_window_is_open():
+    now = FakeNow()
+    clock = B.StageClock(now)
+    get = lambda stage: badge_state("running", {"chatgpt_desktop": stage}, clock)["apps"]["chatgpt_desktop"]  # noqa: E731
+    get("scanning")
+    now.t += 5
+    assert get("scanning") == B.BUSY_VIEW
+    assert get("waiting_for_employee") == B.VIEWS["waiting_for_employee"]    # the notice is gone: the window is open
+    now.t += 60                                                              # the employee takes a minute to decide
+    assert get("waiting_for_employee") == B.VIEWS["waiting_for_employee"]
+    assert get("preparing") == B.VIEWS["preparing"]                          # never green here: the send is still held
+    now.t += 1.5
+    assert get("preparing") == B.BUSY_VIEW
+
+
+def test_badge_does_not_turn_green_between_a_long_scan_and_preparing():
+    now = FakeNow()
+    clock = B.StageClock(now)
+    get = lambda stage: badge_state("running", {"claude_desktop": stage}, clock)["apps"]["claude_desktop"]  # noqa: E731
+    get("scanning")
+    now.t += 5
+    assert get("scanning") == B.BUSY_VIEW
+    assert get("preparing") == B.BUSY_VIEW                                   # nothing to approve: still the same work
+    assert get("active") == B.VIEWS["active"]
+    assert get("scanning") == B.VIEWS["active"]                              # the next message has its own second
+    now.t += 0.3
+    assert get("preparing") == B.VIEWS["active"]                             # a short message shows nothing new
+
+
+def test_busy_notice_closes_on_error_cancel_timeout_and_when_capture_goes_down():
+    now = FakeNow()
+    clock = B.StageClock(now)
+    badge_state("running", {"claude_desktop": "scanning"}, clock)
+    now.t += 30
+    assert badge_state("running", {"claude_desktop": "scanning"}, clock)["apps"]["claude_desktop"] == B.BUSY_VIEW
+    for end in ("error", "cancelled", "active", "unscanned_held"):
+        assert badge_state("running", {"claude_desktop": end}, clock)["apps"]["claude_desktop"] != B.BUSY_VIEW
+    assert badge_state("down", {"claude_desktop": "scanning"}, clock) == {"default": B.DOWN, "apps": {}}
+
+
+def test_two_apps_have_their_own_clocks():
+    now = FakeNow()
+    clock = B.StageClock(now)
+    badge_state("running", {"claude_desktop": "scanning"}, clock)
+    now.t += 2
+    state = badge_state("running", {"claude_desktop": "scanning", "chatgpt_desktop": "scanning"}, clock)["apps"]
+    assert state["claude_desktop"] == B.BUSY_VIEW and state["chatgpt_desktop"] == B.VIEWS["active"]
+
+
+def test_spinner_turns_and_keeps_the_size():
+    pytest.importorskip("PIL")
+    left, width = B.text_left_and_width(400, 1.0)
+    size = width, B.HEIGHT
+    frames = [B.picture("busy", size, 1.0, f) for f in range(B.SPIN_FRAMES)]
+    assert all(f.size == size for f in frames)
+    assert len({f.tobytes() for f in frames}) == B.SPIN_FRAMES              # every step looks different
+    assert frames[0].tobytes() == B.picture("busy", size, 1.0, B.SPIN_FRAMES).tobytes()    # a full turn
+    assert B.spinner_frame(0.0) == 0 and B.spinner_frame(0.1) == 1 and B.spinner_frame(1.2) == 0
+    assert "#%02X%02X%02X" % frames[0].getpixel((left + 50, size[1] // 2)) == B.LOOK_BUSY[0]
+
+
+def test_the_busy_look_does_not_change_the_looks_shared_with_the_extension():
+    assert "busy" not in B.LOOKS and B.LOOK_BUSY[:3] == B.LOOKS["amber"][:3]

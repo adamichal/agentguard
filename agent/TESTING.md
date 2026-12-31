@@ -42,6 +42,7 @@ Write PASS / FAIL / notes next to each line and send the list back.
 | 17 | Claude / ChatGPT app | bring the app to the front, then another app | badge "AgentGuard: פעיל" at the bottom left of the app; gone over other apps |
 | 18 | Badge | drag it, then type in the chat box without clicking it | badge stays where it was put (also after a restart of the agent); the text goes into the box |
 | 19 | Badge | send a message with an ID | amber "ממתין לאישור שלך..." while the window is open, then green; red after a cancel |
+| 20 | Badge | send a long file (`docs/c2-corpus/public/netivot_terms.docx`, about a minute) | after about 1 second the badge becomes amber with a spinner: "AgentGuard בודק את התוכן. נא להישאר במסך הזה עד לסיום."; the approval window opens and the spinner is gone ("ממתין לאישור שלך..."); after approval it shows again while the clean file is prepared, then green. A short text message shows no spinner at all. Seen live 29.12 (packaged build) in Claude Desktop and in ChatGPT Desktop; the file took about 7-10 s to scan on this PC |
 
 Known gaps (expected to fail, do not count): see `agent/KNOWN_GAPS.md`.
 Browser rows (extension) wait for Shai's extension id.
@@ -68,6 +69,7 @@ Build: PyInstaller (see top) then `ISCC.exe /DSourceDir=... /DExtensionId=<id> /
 (PowerShell; git-bash rewrites the /D switches). Result `AgentGuard-Setup.exe`, 98 MB.
 - Silent install `/VERYSILENT`: exit 0; files in `%LOCALAPPDATA%\AgentGuard\app`; Chrome and Edge native-host keys point to the
   manifest; manifest `path` = the installed relay, `allowed_origins` = the id given at build time; autostart value in HKCU Run.
+- **Agent running during install/uninstall** (29.12): `stop-agent.ps1` (run by Setup before it copies files and by the uninstaller) stops the installed agent, its children and the relay, only those running from the install folder, and never the uninstaller itself. Silent update with the agent running: exit 0 (was 5), the agent runs again afterwards, identity and vault unchanged. Agent not running: exit 0, it stays off. Uninstall with the agent running: exit 0 and the app folder is removed (before: exit 0 but 43 files stayed and the agent kept running). Regular (wizard) install: works with the agent running or not. "Could not be closed" case (tested with a process in the install folder that denies being terminated): Setup stops before copying anything, with the message "AgentGuard is running and could not be closed...", exit code 7 (Inno: preparing to install failed); the installed files, identity, vault and keys are unchanged and the agent is started again. Automated: `agent/tests/test_installer_stop.py`.
 - Installed agent (`--mock --headless`) and installed relay: hello_ack, progress, verdict with `ID_001` over the pipe.
 - Silent uninstall: exit 0; both keys, the Run value and the app folder removed. Data (`clean`, `events.jsonl`, `pipe.key`, logs)
   stays on purpose (employee's clean copies for 24 hours); a real "delete my data" step is not built.
