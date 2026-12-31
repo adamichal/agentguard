@@ -395,8 +395,9 @@ async function intercept(e, box) {
 
     if (unscanned.length && !(await confirmUnscanned(unscanned))) {
       log("user cancelled: unscanned files", unscanned.length);
-      setBadge("השליחה בוטלה; הקבצים נשארו ברשימה", "amber");
-      return;                                    // nothing was sent; the held files stay so the user can remove them
+      dropFiles(unscanned);                      // the user said no to these files: remove them, no second click on the x
+      setBadge("השליחה בוטלה; הקבצים שלא נבדקו הוסרו", "amber");
+      return;                                    // nothing was sent; the text stays in the box, scannable files stay held
     }
 
     let reply = { decision: "release", text: null, files: [] };
@@ -479,6 +480,15 @@ function toDataTransfer(files) {
 
 function dropPending(count) {
   pendingFiles.splice(0, count);
+  renderChips();
+}
+
+// Remove these particular files from the held list (not just the first N).
+function dropFiles(files) {
+  for (const f of files) {
+    const i = pendingFiles.indexOf(f);
+    if (i >= 0) pendingFiles.splice(i, 1);
+  }
   renderChips();
 }
 

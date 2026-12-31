@@ -30,7 +30,7 @@ function openPage(pathname, sessionStorage = reloadable()) {
       querySelectorAll: (sel) => (sel === "form" ? [] : sel.startsWith("main") || dom.answers ? [{}] : []),
       createTreeWalker: () => { let i = 0; return { nextNode: () => answers[i++] ?? null }; },
     },
-    AG_CLIENT: { restore: async (req) => { texts.push(req.text); asked.push(req.conversation?.conversation_id ?? null); return { text: req.text, replaced: 0 }; } },
+    AG_CLIENT: { fileType: (f) => (f.name.endsWith(".pdf") ? "pdf" : null), restore: async (req) => { texts.push(req.text); asked.push(req.conversation?.conversation_id ?? null); return { text: req.text, replaced: 0 }; } },
   });
   const run = (code) => vm.runInContext(code, ctx);
   for (const n of ["sites.js", "content.js"]) run(fs.readFileSync(path.join(EXT, n), "utf8"));
@@ -136,6 +136,21 @@ await test("answers not recognised by the site's selector: the conversation area
   page.run("watchUrl()");
   assert.equal(page.run("sentLines.size"), 0);
 });
+
+// "Cancel" in the unscanned-files dialog: the files the user refused are removed, nothing is sent, the text stays.
+for (const [name, held, left] of [
+  ["only an image", ["unnamed.jpg"], []],
+  ["an image and a PDF: only the image is removed", ["unnamed.jpg", "a.pdf"], ["a.pdf"]],
+]) {
+  await test(`cancel on the unscanned-files dialog removes the refused files (${name})`, async () => {
+    const page = openPage("/chat/abc");
+    page.run("setBadge = () => {}; getText = () => 'hello'; confirmUnscanned = async () => false");
+    page.run(`pendingFiles.push(...${JSON.stringify(held)}.map((n) => ({ name: n, type: n.endsWith(".jpg") ? "image/jpeg" : "application/pdf" })))`);
+    await page.run("intercept({ preventDefault() {}, stopImmediatePropagation() {} }, {})");
+    assert.deepEqual(JSON.parse(page.run("JSON.stringify(pendingFiles.map((f) => f.name))")), left);
+    assert.equal(page.run("busy"), false);
+  });
+}
 
 await test("the 'send without a prompt' button is hidden while the box has text and back when it is empty", async () => {
   const page = openPage("/chat/abc");
