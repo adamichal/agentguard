@@ -8,6 +8,8 @@ from agentguard_contracts import ScanResult, WorkerDecision
 
 from .decision import decision_from_ui
 
+MIN_HEIGHT = 320
+
 
 class WorkerApi:
     def __init__(self, payload: dict, restore_api=None):
@@ -16,10 +18,13 @@ class WorkerApi:
         self._decision: WorkerDecision | None = None
         self._restore = restore_api
         self._window = None
+        self._place: dict = {}          # size and position the window opened with
+        self._screen = None
         self._lock = threading.Lock()
 
-    def attach(self, window) -> None:
+    def attach(self, window, place: dict | None = None, screen=None) -> None:
         self._window = window
+        self._place, self._screen = dict(place or {}), screen
 
     # -- called by the page
     def get_data(self) -> dict:
@@ -38,6 +43,18 @@ class WorkerApi:
                 bool(self._payload.get("options", {}).get("allow_drop", False)))
         if self._window is not None:
             self._window.destroy()
+
+    def fit(self, content_height: int, view_height: int) -> None:
+        """Make the window as tall as its content (no empty area under the items), never taller than it opened
+        (the page scrolls then), and centre it again."""
+        opened = self._place.get("height")
+        if self._window is None or self._screen is None or not opened:
+            return
+        frame = max(0, opened - int(view_height))                     # title bar and borders
+        height = max(MIN_HEIGHT, min(opened, int(content_height) + frame))
+        if height < opened:
+            self._window.resize(self._place["width"], height)
+            self._window.move(self._place["x"], self._screen.y + (self._screen.height - height) // 3)
 
     def restore(self, text: str) -> dict:
         if self._restore is None:
