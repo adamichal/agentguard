@@ -230,7 +230,9 @@ function findBox() {
   if (known) return known;
   const boxes = [...document.querySelectorAll(AG_GENERIC_BOX)]
     .filter((b) => visible(b) && !(SITE.answer && b.closest(SITE.answer)));
-  return boxes.filter((b) => b.closest("form")).pop() || boxes.pop() || boxFrom(document.activeElement);
+  // a declared text box wins: editors such as Quill (Gemini) keep a hidden editable helper right after the real one
+  const last = (list) => list.filter((b) => b.matches("[role='textbox']")).pop() || list.pop();
+  return last(boxes.filter((b) => b.closest("form"))) || last(boxes) || boxFrom(document.activeElement);
 }
 
 function findSendButton(box) {
