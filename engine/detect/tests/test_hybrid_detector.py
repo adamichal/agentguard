@@ -235,6 +235,12 @@ def test_company_numbers_are_masked(text):
     assert ("NATIONAL_ID", "512345679") in _cats(text)
 
 
+@pytest.mark.parametrize("text", ["תעודת הזהות שלי 123456782", "וזו תעודת הזהות שלי: 123456782",
+                                  "מספר הזהות שלי הוא 123456782"])
+def test_id_wording_with_the_definite_article(text):                 # was below the threshold and sent unmasked
+    assert ("NATIONAL_ID", "123456782") in _cats(text)
+
+
 @pytest.mark.parametrize("word", ["כזה", "אחד", "מהר", "מתי", "דנן", "כאן", "ואז", "בסך"])
 def test_function_words_after_project_are_not_a_name(word):            # blocked two court rulings
     assert not [g for g in _cats(f"בעניין פרויקט {word} נאמר") if g[0] == "PROJECT"]

@@ -144,7 +144,7 @@ Then in the console create an employee (`E-17`) and a code, and in window 3:
 .venv\Scripts\python -m agent register --extension-id ddkadcfaffefijndpiicnpejjahjnkik --dev    # for the browser
 ```
 
-`register` also adds autostart at login. To remove it: delete the value `AgentGuard` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+`register --dev` also adds autostart at login: the `AgentGuard` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` points at `agentguard-agent.bat` (in `%LOCALAPPDATA%\AgentGuard`), which enters the repository and runs `python -m agent`, so it works from any folder, also with spaces or Hebrew letters in the path. `.\start.ps1 -Stop` stops an agent started this way. To remove the autostart: run `.\start.ps1` without `-Autostart`, or `python -m agent unregister` (it also removes the `.bat`).
 Run only one agent.
 
 ---

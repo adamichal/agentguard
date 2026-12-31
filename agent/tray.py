@@ -12,7 +12,7 @@ from typing import Callable
 
 from agent.pipeline.procs import module_cmd, module_cwd
 
-GREEN, YELLOW, RED = (46, 160, 67), (210, 153, 34), (207, 34, 46)
+GREEN, YELLOW, RED = (15, 123, 90), (217, 119, 6), (185, 29, 32)     # #0F7B5A, #D97706, #B91D20 (the console's palette)
 
 
 def reporter_issue(reporter) -> str | None:
@@ -62,11 +62,24 @@ class Tray:
             pystray.MenuItem("יציאה", self._quit)))
 
     def _image(self, colour):
-        img = self._Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        # The console's shield (Stitch design): the state colour, a darker outline and a white check mark.
+        # Drawn at 4x and scaled down so the edges stay smooth at 16 px.
+        k = 4
+        img = self._Image.new("RGBA", (64 * k, 64 * k), (0, 0, 0, 0))
         d = self._Draw.Draw(img)
-        d.ellipse((6, 6, 58, 58), fill=colour + (255,))
-        d.polygon([(32, 14), (48, 20), (46, 38), (32, 50), (18, 38), (16, 20)], fill=(255, 255, 255, 255))
-        return img
+        shield = [(32, 4), (9, 14), (9, 32), (14, 44), (22, 53), (32, 60), (42, 53), (50, 44), (55, 32), (55, 14)]
+        outline = tuple(int(c * 0.55) for c in colour) + (255,)
+        d.polygon([(x * k, y * k) for x, y in shield], fill=colour + (255,), outline=outline, width=3 * k)
+        white = (255, 255, 255, 255)
+        if tuple(colour) == RED:        # protection down: a cross, never a check mark
+            d.line([(23 * k, 23 * k), (41 * k, 41 * k)], fill=white, width=5 * k)
+            d.line([(41 * k, 23 * k), (23 * k, 41 * k)], fill=white, width=5 * k)
+        elif tuple(colour) == YELLOW:   # busy or degraded: an exclamation mark
+            d.line([(32 * k, 20 * k), (32 * k, 35 * k)], fill=white, width=5 * k)
+            d.ellipse((29.5 * k, 39 * k, 34.5 * k, 44 * k), fill=white)
+        else:
+            d.line([(21 * k, 32 * k), (29 * k, 40 * k), (44 * k, 24 * k)], fill=white, width=5 * k, joint="curve")
+        return img.resize((64, 64), self._Image.LANCZOS)
 
     def _restore(self, *_):
         subprocess.Popen(restore_cmd(self.vault_db), cwd=module_cwd())

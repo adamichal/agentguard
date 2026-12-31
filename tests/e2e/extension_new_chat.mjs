@@ -18,6 +18,7 @@ function openPage(pathname, sessionStorage = reloadable()) {
   const dom = { answers: 1 };             // how many elements the site's own answer selector finds
   const answers = [];                     // text nodes of the AI's answers
   const location = { hostname: "claude.ai", origin: "https://claude.ai", pathname };
+  const sendOnly = { style: { display: "" } };      // the "send without a prompt" button
   const ctx = vm.createContext({
     console: { log() {} }, crypto, location, sessionStorage, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0,
     NodeFilter: { SHOW_TEXT: 4 },
@@ -25,7 +26,7 @@ function openPage(pathname, sessionStorage = reloadable()) {
     chrome: { runtime: { sendMessage: async () => {} } },
     document: {
       body: null, documentElement: {}, addEventListener() {}, querySelector: () => null,
-      getElementById: () => null,
+      getElementById: (id) => (id === "ag-send-only" ? sendOnly : null),
       querySelectorAll: (sel) => (sel === "form" ? [] : sel.startsWith("main") || dom.answers ? [{}] : []),
       createTreeWalker: () => { let i = 0; return { nextNode: () => answers[i++] ?? null }; },
     },
@@ -34,7 +35,7 @@ function openPage(pathname, sessionStorage = reloadable()) {
   const run = (code) => vm.runInContext(code, ctx);
   for (const n of ["sites.js", "content.js"]) run(fs.readFileSync(path.join(EXT, n), "utf8"));
   return {
-    location, asked, texts, dom, run,
+    location, asked, texts, dom, run, sendOnly,
     startSend: () => run("{ const c = nextConversation(); markSent(c); c }"),
     // inside: a selector that the text's element is inside of, e.g. "[contenteditable]"
     answer: async (text, inside = null) => {
@@ -150,5 +151,18 @@ for (const [name, held, left] of [
     assert.equal(page.run("busy"), false);
   });
 }
+
+await test("the 'send without a prompt' button is hidden while the box has text and back when it is empty", async () => {
+  const page = openPage("/chat/abc");
+  page.run("findBox = () => ({}); getText = () => typed");   // a box whose text we control
+  page.run("var typed = ''");
+  assert.equal(page.sendOnly.style.display, "");
+  for (const [text, hidden] of [["", false], ["  ", false], ["hello", true], ["", false]]) {
+    page.run(`typed = ${JSON.stringify(text)}; syncSendOnly()`);
+    assert.equal(page.sendOnly.style.display, hidden ? "none" : "", `text ${JSON.stringify(text)}`);
+  }
+  page.run("findBox = () => null; typed = 'hello'; syncSendOnly()");   // no box found: the button stays available
+  assert.equal(page.sendOnly.style.display, "");
+});
 
 process.exit(failures ? 1 : 0);
