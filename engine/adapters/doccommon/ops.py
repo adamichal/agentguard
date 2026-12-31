@@ -163,12 +163,14 @@ def find_residues(clean_segments: list[Segment], removed: dict[str, str], min_le
     from agentguard_contracts import Residue
 
     residues: list[Residue] = []
+    texts = [(_norm(seg.text), seg) for seg in clean_segments]
     for key, value in removed.items():
         needle = _norm(value)
         if len(needle) < min_len:
             continue
-        for seg in clean_segments:
-            if contains_value(_norm(seg.text), needle, key):
+        for text, seg in texts:
+            # the plain search first: it is a must for any match, and a regex for every pair took minutes on long files
+            if needle in text and contains_value(text, needle, key):
                 residues.append(Residue(op_id=key, found_in=seg.location))
                 break
     return residues
