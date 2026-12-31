@@ -12,16 +12,23 @@ from agent import AGENT_VERSION
 
 
 def _response(decision: WorkerDecision | None, item: ItemReview, needs_review: bool):
-    """(action, edited, warning_displayed) for one item."""
+    """(action, edited, warning_displayed, risky_edit) for one item. `decision` is the one the service enforced, so
+    in block mode an edit of a locked value is already gone. risky_edit: a replacement was switched off, or the
+    employee typed the original value back in; any other edit (another word, another token) leaks nothing."""
     if decision is None or not needs_review:
-        return "clean", False, False
+        return "clean", False, False, False
     if decision.action == "cancel":
-        return "cancel", False, True
+        return "cancel", False, True, False
     d = next((x for x in decision.items if x.item_id == item.item_id), None)
     if d is None:
-        return "clean", False, True
+        return "clean", False, True, False
     edited = any((not o.enabled) or o.replacement is not None for o in d.overrides)
-    return d.action, edited, True
+    texts = {f.finding_id: f.text for f in item.findings}
+    op_texts = {op.op_id: [texts[i] for i in op.finding_ids if texts.get(i)] for op in (item.plan.ops if item.plan else [])}
+    risky = any((not o.enabled) or (o.replacement is not None
+                                    and any(t.strip() and t.strip() in o.replacement for t in op_texts.get(o.op_id, [])))
+                for o in d.overrides)
+    return d.action, edited, True, risky
 
 
 def build_events(job: Job, scan: ScanResult, decision: WorkerDecision | None, result: JobResult,
@@ -33,7 +40,7 @@ def build_events(job: Job, scan: ScanResult, decision: WorkerDecision | None, re
         degraded = item.error is not None or item.coverage.status != "full"
         if not (has_risk or degraded):
             continue
-        action, edited, warned = _response(decision, item, scan.needs_review)
+        action, edited, warned, risky = _response(decision, item, scan.needs_review)
         job_cancelled = result.status in ("cancelled", "error") or action == "cancel"
         sent = not job_cancelled and action != "drop"
 
@@ -50,7 +57,7 @@ def build_events(job: Job, scan: ScanResult, decision: WorkerDecision | None, re
             etype = "unresolved"
             # something unscanned may have left with the message unless it was withheld
             still = sent
-        elif not sent or (action == "clean" and not edited and warned):
+        elif not sent or (action == "clean" and not risky and warned):
             etype, still = "risk_remediated", False
         elif not warned:
             etype, still = "risk_sent", True

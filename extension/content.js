@@ -23,6 +23,7 @@ let lastSentId = null;   // conversation_id of the last message we sent
 let lastSentAt = 0;
 let rebindFrom = null;   // temporary id waiting to be reported with the real one
 let urlId = null;        // the id currently in the URL (null on a new chat)
+let firstLook = true;    // watchUrl() has not run yet in this page load
 
 // The temporary id also survives a page reload (this tab only, ids only): without it the first answer could not be restored
 // after a reload, and the second message would start the tokens again.
@@ -59,8 +60,13 @@ function watchUrl() {
   } else {
     rebindFrom = id ? savedRebind(id) : null;   // some other chat, or our new chat after a reload
   }
+  log("chat id:", wasNew ? "(new chat)" : "(other chat)", "->", id || "(new chat)", "| last sent:", lastSentId,
+      "| sent", Math.round((Date.now() - lastSentAt) / 1000), "s ago | carry over from:", rebindFrom);
   if (!id) tempId = null;             // back to a new chat: next message gets a fresh temporary id
-  if (!wasNew || !rebindFrom) sentLines.clear();   // another chat (not our new chat that just got its id)
+  if (!wasNew || !rebindFrom) {                   // another chat (not our new chat that just got its id)
+    if (!firstLook) { sentLines.clear(); saveSent(); }   // the first look after a (re)load is the same chat: keep them
+  }
+  firstLook = false;
 }
 
 function nextConversation() {
@@ -75,7 +81,11 @@ function nextConversation() {
 // Until the second message moves the tokens to the real id, the agent still keeps them under the temporary one.
 function restoreConversation() {
   watchUrl();
-  return urlId ? { conversation_id: rebindFrom ?? urlId } : null;   // no id: the agent picks the scope from the tokens
+  if (urlId) return { conversation_id: rebindFrom ?? urlId };
+  // ChatGPT shows the first answer before the URL gets the chat's id: the answer belongs to the new chat we just sent in
+  // (its temporary id). Asking without an id let the agent guess by the tokens, and ID_001 is in many chats (29.12).
+  if (tempId && lastSentId === tempId) return { conversation_id: tempId };
+  return null;                       // no id: the agent restores nothing (it does not guess the chat)
 }
 
 if (SITE) setInterval(watchUrl, 1000);   // notice the moment the site gives a new chat its id
@@ -404,6 +414,7 @@ async function intercept(e, box) {
       setBadge("בודק את הטקסט והקבצים...", "amber");
       try {
         const conversation = nextConversation();
+        log("scan in chat:", conversation.conversation_id, "| previous:", conversation.previous_conversation_id);
         markSent(conversation);
         reply = await AG_CLIENT.scan({
           app: SITE.app,
@@ -653,20 +664,49 @@ function onPaste(e) {
 // The AI answers with tokens (PERSON_001 ...). Once the answer stops changing, the text nodes that
 // hold a token go to the agent (restore_text) and are replaced with the original values, in the page
 // only. Nothing is logged and nothing leaves the machine except to the local agent.
-const TOKEN_RE = /\b(?:PERSON|ORG|LOC|PROJECT|ID|CARD|IBAN|ACCOUNT|PHONE|EMAIL|TERM)_[0-9]{3,}\b/;   // = TOKEN_REGEX in the contracts
+// = TOKEN_REGEX in the contracts, plus the spellings the vault also restores: any letter case, PERSON\_001 (Markdown),
+// PERSON 001 / PERSON-001, and a Hebrew prefix right before it (לPERSON_001).
+const TOKEN_RE = /(?<![A-Za-z0-9])(?:PERSON|ORG|LOC|PROJECT|ID|CARD|IBAN|ACCOUNT|PHONE|EMAIL|TERM)(?:\\?_|[ \u00a0-])[0-9]{3,}(?![0-9])/i;
 const RESTORE_QUIET_MS = 1200;      // the answer is still streaming until the page is quiet this long
 let restoreTimer = null;
 let restoring = false;
 const tried = new WeakMap();      // text node -> the text we last sent for it
+const triedSplit = new WeakMap(); // first text node of a split token -> what we last asked for it
 
 // Editable text is never touched (the message box, an editable draft inside an answer): the site saves what changes there,
 // so the original values would leave the machine. There the employee uses the restore window.
 const EDITABLE = "[contenteditable]:not([contenteditable='false']), textarea, input";
-const USER_MESSAGE = "[data-message-author-role='user'], [data-testid='user-message'], user-query";
-const sentLines = new Set();      // lines of the messages we sent: they stay as they were sent, also when only the fallback works
+const USER_MESSAGE = "[data-message-author-role='user'], [data-message-role='user'], [data-testid='user-message'], user-query, " +
+  "[data-turn='user'], .user-message-bubble-color";
+const SPEAKER = "[data-message-author-role], [data-message-role], [data-turn]";
+
+// The nearest element that names who wrote the text decides: only the AI's own text is restored (issue #51: after a reload
+// the user's bubble was restored and showed the real name).
+function isUserText(el) {
+  if (!el) return false;
+  if (el.closest(USER_MESSAGE)) return true;
+  const who = el.closest(SPEAKER);
+  if (!who) return false;
+  const role = who.getAttribute("data-message-author-role") ?? who.getAttribute("data-message-role") ?? who.getAttribute("data-turn");
+  return role != null && role !== "assistant";
+}
+
+// Lines of the messages we sent: they stay as they were sent, also when only the fallback works. Kept for this tab
+// (sessionStorage) so a reload does not forget them (issue #51). They hold tokens only, never an original value.
+const SENT_KEY = "ag-sent-lines";
+const sentLines = new Set(loadSent());
+
+function loadSent() {
+  try { return JSON.parse(sessionStorage.getItem(SENT_KEY)) || []; } catch { return []; }
+}
+
+function saveSent() {
+  try { sessionStorage.setItem(SENT_KEY, JSON.stringify([...sentLines].slice(-200))); } catch { /* storage blocked */ }
+}
 
 function rememberSent(text) {
   for (const line of (text || "").split("\n")) if (TOKEN_RE.test(line)) sentLines.add(norm(line));
+  saveSent();
 }
 
 function tokenNodes(roots) {
@@ -675,18 +715,71 @@ function tokenNodes(roots) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (!TOKEN_RE.test(n.nodeValue) || sentLines.has(norm(n.nodeValue))) continue;
-      if (n.parentElement?.closest(`${EDITABLE}, ${USER_MESSAGE}, script, style`)) continue;
+      if (n.parentElement?.closest(`${EDITABLE}, script, style`) || isUserText(n.parentElement)) continue;
       out.add(n);
     }
   }
   return [...out];
 }
 
-function answerTextNodes() {
+// A token the page split over several text nodes (ChatGPT renders **PERSON_001** as <strong>PERSON</strong>_001, issue
+// #51): no single node matches. The text of each block (paragraph, list item, cell...) is joined, and every token that
+// crosses a node boundary is returned with the nodes and offsets it covers.
+const BLOCK = "p, li, td, th, h1, h2, h3, h4, h5, h6, pre, blockquote, dd, dt, div";
+const TOKEN_RE_ALL = new RegExp(TOKEN_RE.source, "gi");
+
+function splitTokens(roots) {
+  const groups = new Map();       // block element -> its text nodes, in order
+  for (const root of roots) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement;
+      if (!el || el.closest(`${EDITABLE}, script, style`) || isUserText(el)) continue;
+      const block = el.closest(BLOCK) || root;
+      if (!groups.has(block)) groups.set(block, []);
+      groups.get(block).push(n);
+    }
+  }
+  const out = [];
+  for (const nodes of groups.values()) {
+    if (nodes.length < 2) continue;
+    const starts = [];
+    let joined = "";
+    for (const n of nodes) { starts.push(joined.length); joined += n.nodeValue; }
+    if (sentLines.has(norm(joined))) continue;
+    for (const m of joined.matchAll(TOKEN_RE_ALL)) {
+      const from = m.index, to = m.index + m[0].length;
+      const covered = [];
+      nodes.forEach((n, i) => {
+        const a = starts[i], b = a + n.nodeValue.length;
+        if (b > from && a < to) covered.push({ node: n, from: Math.max(from - a, 0), to: Math.min(to - a, n.nodeValue.length) });
+      });
+      if (covered.length > 1) out.push({ token: m[0], parts: covered, texts: covered.map((c) => c.node.nodeValue) });
+    }
+  }
+  return out;
+}
+
+// Puts the value where the token was: the first node gets it, the rest of the token is removed from the other nodes.
+// Only when none of the nodes changed since they were read.
+function replaceSplit(split, value) {
+  if (split.parts.some((c, i) => !c.node.isConnected || c.node.nodeValue !== split.texts[i])) return false;
+  split.parts.forEach((c, i) => {
+    const t = c.node.nodeValue;
+    c.node.nodeValue = t.slice(0, c.from) + (i === 0 ? value : "") + t.slice(c.to);
+  });
+  return true;
+}
+
+function answerRoots() {
   if (!SITE.answer) return [];
   const answers = document.querySelectorAll(SITE.answer);
   // The site changed its page and the answers are not recognised any more: look in the whole conversation area.
-  return tokenNodes(answers.length ? answers : document.querySelectorAll(AG_GENERIC_ANSWERS));
+  return answers.length ? answers : document.querySelectorAll(AG_GENERIC_ANSWERS);
+}
+
+function answerTextNodes() {
+  return tokenNodes(answerRoots());
 }
 
 async function restoreAnswers() {
@@ -697,8 +790,9 @@ async function restoreAnswers() {
     let asked = 0, replaced = 0;
     for (const node of answerTextNodes()) {
       const before = node.nodeValue;
-      if (tried.get(node) === before) continue;      // already asked about exactly this text
-      tried.set(node, before);
+      const key = (conversation?.conversation_id ?? "") + "\u0000" + before;
+      if (tried.get(node) === key) continue;         // already asked about exactly this text in this chat
+      tried.set(node, key);                          // the chat's id can still change (new chat): then ask again
       try {
         const res = await AG_CLIENT.restore({ app: SITE.app, text: before, conversation });
         asked++;
@@ -706,6 +800,21 @@ async function restoreAnswers() {
         if (res.replaced > 0 && node.isConnected && node.nodeValue === before) node.nodeValue = res.text;
       } catch (err) {
         log("restore failed:", err.code);     // the answer stays as the AI wrote it
+        return;
+      }
+    }
+    // Tokens split over several text nodes: ask for the token alone, then put the value back across the nodes.
+    // Last first, so an earlier token's offsets in the same node stay right.
+    for (const split of splitTokens(answerRoots()).reverse()) {
+      const key = (conversation?.conversation_id ?? "") + "\u0000" + split.token + "\u0000" + split.texts.join("\u0001");
+      if (triedSplit.get(split.parts[0].node) === key) continue;      // asked already, nothing changed since
+      triedSplit.set(split.parts[0].node, key);
+      try {
+        const res = await AG_CLIENT.restore({ app: SITE.app, text: split.token, conversation });
+        asked++;
+        if (res.replaced > 0 && replaceSplit(split, res.text)) replaced += res.replaced;
+      } catch (err) {
+        log("restore failed:", err.code);
         return;
       }
     }

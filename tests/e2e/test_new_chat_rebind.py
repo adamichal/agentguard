@@ -62,5 +62,5 @@ def test_first_answer_of_a_new_chat_is_restored_with_the_temporary_id(tmp_path):
     out = []
     session = NmSession(svc, out.append, heartbeat_seconds=5)
     send(session, out, "1", f"id {VALID_ID}", "new:5f0c")
-    assert svc.restore("ID_001", "claude", "c-123") == ("ID_001", 0)          # the real id knows nothing yet
+    assert svc.restore("ID_001", "claude", "c-123") == ("ID_001", 0)      # the real id knows nothing yet
     assert svc.restore("ID_001", "claude", "new:5f0c") == (VALID_ID, 1)

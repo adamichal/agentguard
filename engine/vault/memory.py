@@ -39,7 +39,9 @@ _DIGITS_ONLY = {Category.NATIONAL_ID, Category.CREDIT_CARD, Category.PHONE, Cate
 # Our own boundaries instead of \b: in Python a Hebrew letter is a word character, so
 # r"\bPERSON_001" would NOT match inside "לPERSON_001".
 # An AI answer may also escape the underscore (Markdown: PERSON\_001) or change the letter case.
-_RESTORE_RE = re.compile(rf"(?<![A-Za-z0-9])({TOKEN_REGEX.replace('_', r'\\?_')})(?![0-9])", re.IGNORECASE)
+# It may also write the separator as a space or a hyphen (PERSON 001, PERSON-001).
+_RESTORE_RE = re.compile(rf"(?<![A-Za-z0-9])({TOKEN_REGEX.replace('_', r'(?:\\?_|[ \u00a0-])')})(?![0-9])",
+                         re.IGNORECASE)
 
 
 def _canonical(m: re.Match[str]) -> str | None:
@@ -47,7 +49,7 @@ def _canonical(m: re.Match[str]) -> str | None:
     tok = m.group(1).replace("\\", "")
     if tok != tok.upper() and m.string[max(0, m.start() - 1):m.start()] == "_":
         return None
-    return tok.upper()
+    return re.sub(r"[ \u00a0-]", "_", tok).upper()
 
 
 def tokens_in(text: str) -> set[str]:

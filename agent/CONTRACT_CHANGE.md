@@ -68,6 +68,8 @@ agent/pipeline/   engine.py       Engine.scan / finalize over FileAdapter + Dete
                   service.py      one request → Job → scan → window → finalize → events → response
                   policy.py       GET /api/v1/policy + ETag every 5 min, disk cache, default fallback
                   events.py       MetadataEvent mapping (remediated / warning_ignored / risk_sent / unresolved)
+                                  an edit is warning_ignored only if it is a risky edit (a replacement switched off,
+                                  or the original value typed back in); any other edit stays risk_remediated
                   queue.py        one job at a time per channel
                   worker.py       window runs in a child process; crash or X = cancel
                   pipe_server.py  agent side of \\.\pipe\agentguard-<user> (single instance)

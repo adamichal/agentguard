@@ -196,9 +196,13 @@ class HybridDetector:
             hits = _resolve(per_seg[seg.segment_id])
             # a dictionary term set to "ignore" is allowed text: no name, org or project inside it is marked
             keep_out = [(h.start, h.end) for h in entities.dictionary_hits(seg.text, ignored_terms, ignored=True)]
+            own = _own_output_spans(seg.text, policy)
             for h in sorted(hits, key=lambda h: (h.start, -h.end, h.category.value)):
                 if not _allowed(h, policy):
                     continue
+                if h.category not in (Category.HIDDEN_CONTENT, Category.PROMPT_INJECTION) and any(
+                        s <= h.start and h.end <= e for s, e in own):
+                    continue                  # our own token or amount label from an earlier cleaning
                 if h.category in IGNORABLE and any(s <= h.start and h.end <= e for s, e in keep_out):
                     continue
                 findings.append(_to_finding(seg, h, len(findings)))
@@ -354,6 +358,29 @@ def _dedupe(hits: list[RawHit]) -> list[RawHit]:
 
 # what a dictionary term set to "ignore" can hide; numbers with a checksum, injections and hidden text stay
 IGNORABLE = {Category.PERSON, Category.ORG, Category.LOCATION, Category.PROJECT, Category.ORG_TERM}
+
+# Our own output, met again when a clean copy is scanned a second time: a token (ORG_001, also PERSON 001 / person-001 /
+# ORG\_001), or its prefix left on its own ("ORG" before "_001" in the next run of text), is never a finding.
+_TOKEN_PREFIXES = "PERSON|ORG|LOC|PROJECT|ID|CARD|IBAN|ACCOUNT|PHONE|EMAIL|TERM"
+_OWN_TOKEN = re.compile(rf"(?<![A-Za-z0-9])(?:{_TOKEN_PREFIXES})(?:\\?_|[ \u00a0-])?\d{{3,}}(?![0-9])"
+                        rf"|(?<![A-Za-z0-9])(?:{_TOKEN_PREFIXES})(?![A-Za-z0-9])")
+
+
+def _own_output_spans(text: str, policy: Policy) -> list[tuple[int, int]]:
+    """Spans the planner itself writes: tokens, and the amount labels of the policy ("עד 100 אלף ₪"). A value that is
+    already generalized must not be generalized again ("עד עד 100 אלף ₪")."""
+    spans = [(m.start(), m.end()) for m in _OWN_TOKEN.finditer(text)]
+    for bucket in policy.amount_buckets:
+        label = (bucket.label_he or "").strip()
+        if not label:
+            continue
+        variants = {label} | {label.replace("₪", cur) for cur in ("$", "€", "£", "ש\"ח", "ש״ח", "שקל", "שקלים")}
+        for v in variants:
+            start = text.find(v)
+            while start != -1:
+                spans.append((start, start + len(v)))
+                start = text.find(v, start + 1)
+    return spans
 
 
 def _allowed(h: RawHit, policy: Policy) -> bool:

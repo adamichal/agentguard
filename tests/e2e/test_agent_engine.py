@@ -112,6 +112,12 @@ def docx_text(path: Path) -> str:
     return "\n".join(s.text for s in ex.segments)
 
 
+def visible_docx_text(path: Path) -> str:
+    ex = DocxAdapter().extract(path, "chk")
+    assert ex.error is None
+    return "\n".join(s.text for s in ex.segments if not s.hidden)
+
+
 def pdf_text(path: Path) -> str:
     ex = PdfAdapter().extract(path, "chk")
     assert ex.error is None
@@ -186,6 +192,47 @@ def test_restore_window_path_without_conversation_id(home, svc):
     assert VALID_ID in text and n == 1
 
 
+def test_restore_with_a_chat_id_that_knows_none_of_the_tokens_restores_nothing(home, svc):
+    """No fallback to other chats (review on #40): a new chat's first answer is restored with its temporary id, which
+    the extension keeps in sessionStorage (#33). Another chat's id never gets those values."""
+    a = svc.scan_for_nm("chatgpt", f"ת\"ז {VALID_ID}", [], conversation_id="new:5f0e")
+    token = re.search(r"ID_\d{3}", a.text).group(0)
+    assert svc.restore(token, "chatgpt", "6b2cc6d0-real-id") == (token, 0)
+    assert svc.restore(token, "chatgpt", "new:5f0e") == (VALID_ID, 1)
+
+
+def test_a_browser_page_without_a_chat_id_restores_nothing(home, svc):
+    """The page sent no chat id: the agent does not pick a chat by the tokens (review on #40), the token stays."""
+    a = svc.scan_for_nm("chatgpt", f"ת\"ז {VALID_ID}", [], conversation_id="c-one")
+    token = re.search(r"ID_\d{3}", a.text).group(0)
+    assert svc.restore(token, "chatgpt", None) == (token, 0)
+    assert svc.restore(token, "chatgpt", "c-one") == (VALID_ID, 1)
+    assert svc.restore(token)[0] == VALID_ID              # the restore window (no app) still picks by the tokens
+
+
+def test_an_old_chat_that_knows_none_of_the_tokens_does_not_get_another_chats_values(home, svc):
+    """Edge case 7: the chat's mappings expired (or it never had them); another OLD chat has ID_001. No fallback."""
+    svc.scan_for_nm("chatgpt", f"ת\"ז {VALID_ID}", [], conversation_id="other-old-chat")
+    assert svc.restore("ID_001", "chatgpt", "expired-chat") == ("ID_001", 0)
+
+
+def test_a_chat_that_knows_its_tokens_is_not_mixed_with_another_chat(home, svc):
+    svc.scan_for_nm("claude", f"ת\"ז {VALID_ID}", [], conversation_id="c1")
+    svc.scan_for_nm("claude", "ת\"ז 000000018", [], conversation_id="c2")      # ID_001 in c2 too
+    text, n = svc.restore("ID_001 ID_002", "claude", "c2")                     # c2 knows ID_001 only
+    assert text.startswith("000000018") and n == 1                             # no fallback to c1 for ID_002
+
+
+def test_the_ai_gets_one_note_about_the_placeholders_when_it_is_turned_on(home, svc, monkeypatch):
+    off = svc.scan_for_nm("chatgpt", f"ת\"ז {VALID_ID}", [], conversation_id="c8")
+    assert "[AgentGuard:" not in off.text                                # off by default: the text is unchanged
+    monkeypatch.setenv("AGENTGUARD_TOKEN_NOTE", "1")
+    out = svc.scan_for_nm("chatgpt", f"ת\"ז {VALID_ID}", [], conversation_id="c9")
+    assert VALID_ID not in out.text and out.text.count("[AgentGuard:") == 1 and "ID_001" in out.text.split("\n")[0]
+    clean = svc.scan_for_nm("chatgpt", "שלום, מה שלומך?", [], conversation_id="c9")
+    assert "[AgentGuard:" not in (clean.text or "")                     # nothing hidden: no note
+
+
 def test_mapping_survives_an_agent_restart(home):
     svc1, _ = make_service(home)
     a = svc1.scan_for_nm("claude", f"ת\"ז {VALID_ID}", [], conversation_id="c1")
@@ -214,7 +261,8 @@ def test_clean_document_needs_no_window(home):
     outcome = svc.scan_for_nm("claude", None, [in_file("clean_memo.docx")], conversation_id="c1")
     assert outcome.decision == "release" and len(outcome.files) == 1
     if worker.calls == 0:                               # nothing found: released without asking
-        assert docx_text(write_out(home, outcome.files[0])) == docx_text(FIX / "clean_memo.docx")
+        # visible text untouched; the clean copy may drop file properties that only name the program (24.12)
+        assert visible_docx_text(write_out(home, outcome.files[0])) == visible_docx_text(FIX / "clean_memo.docx")
 
 
 def test_corrupt_word_file_is_never_released(home, svc):

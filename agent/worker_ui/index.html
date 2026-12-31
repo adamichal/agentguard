@@ -158,6 +158,9 @@ function renderItem(it) {
       tr.append(el("td", { class: "val" }, f.text));
       if (op) {
         const inp = el("input", { type: "text" }); inp.value = st.ops[op.op_id].replacement;
+        if (locked.has(f.finding_id)) {            // block mode: the agent keeps the planner's replacement anyway
+          inp.readOnly = true; inp.title = "נעול לפי מדיניות החסימה"; inp.style.background = "#f1f1f1";
+        }
         inp.addEventListener("input", () => { st.ops[op.op_id].replacement = inp.value; });
         tr.append(el("td", { class: "rep" }, inp));
       } else tr.append(el("td", { class: "hint" }, stripped ? "יוסר מהעותק" : "ללא שינוי"));
