@@ -5,7 +5,9 @@ import pytest
 from agent.desktop import capture as C
 from agent.desktop import dialog as DLG
 from agent.desktop.capture import AgentUnavailable, Hook
-from agent.desktop.dialog import DialogFlow, DialogInfo, parse_address, parse_names, quoted_paths, resolve
+from agent.desktop.dialog import (
+    DialogFlow, DialogInfo, choose_same_name, parse_address, parse_names, quoted_paths, resolve,
+)
 
 
 # ---------------------------------------------------------------- parsing (real strings from the live probe)
@@ -143,6 +145,55 @@ def test_ambiguous_selection_asks_instead_of_guessing(tmp_path):
     f, win, _, _ = flow(tmp_path, ["scan"], FakeAgent(), ask=lambda w, y: asked.append(y) or False,
                         create=("scan.png", "scan.pdf"))
     assert f.on_open("claude_desktop", INFO) == "withheld" and len(asked) == 1 and win.clicks == 0
+
+
+@pytest.mark.parametrize("shown,real", [("bid 24.12", "bid 24.12.docx"), ("הצעה 24.12", "הצעה 24.12.pdf"),
+                                        ("v1.2.final", "v1.2.final.xlsx")])
+def test_a_dot_in_the_name_with_a_hidden_extension_is_scanned(tmp_path, shown, real):   # was attached unscanned, no warning
+    f, win, _, _ = flow(tmp_path, [shown], FakeAgent([release(["C:\\clean\\x"])]), create=(real,))
+    assert f.on_open("claude_desktop", INFO) == "attached_clean"
+    assert f.agent.calls[0]["files"] == [{"path": str(tmp_path / real)}]
+
+
+def test_same_name_different_types_the_employee_picks_and_that_file_is_scanned(tmp_path):
+    f, win, _, unresolved = flow(tmp_path, ["bid"], FakeAgent([release(["C:\\clean\\bid.pdf"])]),
+                                 create=("bid.docx", "bid.pdf"))
+    offered = []
+    f.choose = lambda paths: offered.append(paths) or paths[1]
+    assert f.on_open("claude_desktop", INFO) == "attached_clean"
+    assert offered == [[str(tmp_path / "bid.docx"), str(tmp_path / "bid.pdf")]]
+    assert f.agent.calls[0]["files"] == [{"path": str(tmp_path / "bid.pdf")}]        # only the picked one
+    assert win.set == '"C:\\clean\\bid.pdf"' and win.clicks == 1 and unresolved == []
+
+
+def test_same_name_cancel_attaches_nothing(tmp_path):
+    f, win, _, unresolved = flow(tmp_path, ["bid"], FakeAgent(), create=("bid.docx", "bid.pdf"))
+    f.choose = lambda paths: None
+    assert f.on_open("claude_desktop", INFO) == "cancelled"
+    assert win.clicks == 0 and win.set is None and f.agent.calls == [] and unresolved == []
+
+
+def test_same_name_inside_a_multi_selection_and_no_question_when_the_name_is_exact(tmp_path):
+    for n in ("bid.docx", "bid.pdf", "claim.txt"):
+        (tmp_path / n).write_text("x")
+    asked = []
+    choose = lambda paths: asked.append(paths) or paths[0]  # noqa: E731
+    r = resolve(str(tmp_path), ["claim", "bid"], choose)
+    assert r.kind == "files" and r.paths == [str(tmp_path / "claim.txt"), str(tmp_path / "bid.docx")]
+    assert len(asked) == 1
+    assert resolve(str(tmp_path), ["bid.pdf"], choose).paths == [str(tmp_path / "bid.pdf")] and len(asked) == 1
+
+
+@pytest.mark.parametrize("answers,picked", [([True], "a.docx"), ([False, True], "a.pdf"), ([False, False], None),
+                                            ([None], None), ([False, None], None)])
+def test_choose_same_name_offers_one_file_at_a_time(answers, picked):
+    left, texts = list(answers), []
+
+    def ask(title, text):
+        texts.append(text)
+        return left.pop(0)
+    assert choose_same_name(["a.docx", "a.pdf"], ask) == picked
+    assert left == [] and all(n in t for n, t in zip(["a.docx", "a.pdf"], texts))
 
 
 # ---------------------------------------------------------------- the hook's decisions in the dialog

@@ -21,9 +21,15 @@ OutputDir=dist
 OutputBaseFilename=AgentGuard-Setup
 DisableProgramGroupPage=yes
 UninstallDisplayName=AgentGuard
+; our own stop-agent.ps1 closes the agent first (below); Setup's built-in "close applications" cannot close a tray
+; app that has no window, and in a silent install it aborts with exit code 5
+CloseApplications=no
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+; stops the installed agent: used by Setup (extracted to {tmp}) and by the uninstaller (the copy in {app})
+Source: "stop-agent.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "stop-agent.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Run]
 ; native messaging host (Chrome + Edge, HKCU) and autostart at login (HKCU Run), written by our own tested code
@@ -40,6 +46,72 @@ Filename: "{app}\agentguard-agent.exe"; Parameters: "unregister --install-dir ""
 // Enrollment page. Silent installs pass /SERVER=... /CODE=... /EMPLOYEE=...  An empty code installs without enrolling.
 var
   EnrollPage: TInputQueryWizardPage;
+  StoppedAgent, SetupCompleted, AgentRestarted: Boolean;
+
+// stop-agent.ps1: 0 = nothing was running, 10 = it was running and is stopped, anything else = could not stop it
+function RunStopScript(ScriptPath, AppDir: String): Integer;
+var
+  Rc: Integer;
+begin
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+       '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptPath + '" -App "' + AppDir + '"',
+       '', SW_HIDE, ewWaitUntilTerminated, Rc) then
+    Rc := 1;
+  Result := Rc;
+end;
+
+procedure StartAgent;
+var
+  Rc: Integer;
+begin
+  // a second copy exits at once (one agent per user), so this is safe when the old one is still up
+  Exec(ExpandConstant('{app}\agentguard-agent.exe'), '', '', SW_SHOWNORMAL, ewNoWait, Rc);
+  AgentRestarted := True;
+end;
+
+// Before any file is copied: close the installed agent (and its children) and the relay, only those that run from the
+// install folder. If it cannot be closed, stop here with a clear message: nothing was changed.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Rc: Integer;
+begin
+  Result := '';
+  ExtractTemporaryFile('stop-agent.ps1');
+  Rc := RunStopScript(ExpandConstant('{tmp}\stop-agent.ps1'), ExpandConstant('{app}'));
+  if Rc = 10 then
+    StoppedAgent := True
+  else if Rc <> 0 then
+  begin
+    StoppedAgent := True;  // maybe half closed: DeinitializeSetup starts the installed one again
+    Result := 'AgentGuard is running and could not be closed, so it was not updated. Quit AgentGuard from the tray icon and run Setup again.';
+  end;
+end;
+
+// Runs after the employee confirmed the uninstall. (InitializeUninstall runs before that question, and answering "No"
+// would leave the agent stopped.)
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Script, AppDir: String;
+  Rc: Integer;
+begin
+  if CurUninstallStep <> usAppMutexCheck then Exit;
+  AppDir := RemoveBackslash(ExtractFilePath(ExpandConstant('{uninstallexe}')));   // the install folder
+  Script := AppDir + '\stop-agent.ps1';
+  if not FileExists(Script) then Exit;
+  Rc := RunStopScript(Script, AppDir);
+  if (Rc <> 0) and (Rc <> 10) then
+  begin
+    if not UninstallSilent then      // nobody is there to click in a silent uninstall
+      MsgBox('AgentGuard is running and could not be closed. Quit it from the tray icon and run the uninstaller again.', mbError, MB_OK);
+    Abort;
+  end;
+end;
+
+// If we closed the agent and the setup did not finish (error or cancel), start the installed one again.
+procedure DeinitializeSetup;
+begin
+  if StoppedAgent and (not AgentRestarted) and (not SetupCompleted) then StartAgent;
+end;
 
 function ParamOr(Name, Def: String): String;
 begin
@@ -87,6 +159,13 @@ var
   OutFile, Args: String;
   Stop: Boolean;
 begin
+  if CurStep = ssDone then
+  begin
+    SetupCompleted := True;
+    // a silent update must not leave the employee without protection: start it again if it was running
+    if StoppedAgent and WizardSilent and (not AgentRestarted) then StartAgent;
+    Exit;
+  end;
   if CurStep <> ssPostInstall then Exit;
   if Trim(EnrollPage.Values[1]) = '' then Exit;
   OutFile := ExpandConstant('{tmp}\enroll_result.txt');

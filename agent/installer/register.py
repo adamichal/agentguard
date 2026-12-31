@@ -74,13 +74,29 @@ def manifest_path(install_dir: Path) -> Path:
     return Path(install_dir) / f"{NM_NAME}.json"
 
 
+def _write_dev_bat(bat: Path, repo_root: Path, python: str | None, module: str) -> Path:
+    """A .bat that enters the repository and runs `python -m <module>`. `chcp 65001` first: the file is UTF-8, and
+    without it cmd reads a Hebrew folder name in the OEM code page and `cd` fails."""
+    bat.parent.mkdir(parents=True, exist_ok=True)
+    bat.write_bytes((f'@echo off\r\nchcp 65001 >nul\r\ncd /d "{repo_root}"\r\n'
+                     f'"{python or sys.executable}" -m {module}\r\n').encode("utf-8"))
+    return bat
+
+
 def make_dev_relay(install_dir: Path, repo_root: Path, python: str | None = None) -> Path:
     """A .bat that runs the relay from source: lets the team register the host before the PyInstaller exe exists."""
-    bat = Path(install_dir) / "agentguard-relay.bat"
-    bat.parent.mkdir(parents=True, exist_ok=True)
-    bat.write_text(f'@echo off\r\ncd /d "{repo_root}"\r\n"{python or sys.executable}" -m agent.nm_relay\r\n',
-                   encoding="utf-8")
-    return bat
+    return _write_dev_bat(Path(install_dir) / "agentguard-relay.bat", repo_root, python, "agent.nm_relay")
+
+
+def dev_agent_bat_path(install_dir: Path) -> Path:
+    return Path(install_dir) / "agentguard-agent.bat"
+
+
+def make_dev_agent(install_dir: Path, repo_root: Path, python: str | None = None) -> Path:
+    """The autostart command in dev mode. A bare `python -m agent` in HKCU\\Run starts in System32 at login and fails
+    with "No module named agent", so the Run value points at a .bat that enters the repository first. The python
+    process still has `-m agent` in its command line, which is what `start.ps1 -Stop` looks for."""
+    return _write_dev_bat(dev_agent_bat_path(install_dir), repo_root, python, "agent")
 
 
 def install(registry: Registry, install_dir: Path, relay_path: Path, extension_id: str, agent_cmd: str) -> Path:
@@ -100,10 +116,11 @@ def uninstall(registry: Registry, install_dir: Path) -> None:
     for key in NM_KEYS:
         registry.delete_key(key)
     registry.delete_value(RUN_KEY, RUN_VALUE)
-    try:
-        manifest_path(install_dir).unlink()
-    except FileNotFoundError:
-        pass
+    for f in (manifest_path(install_dir), dev_agent_bat_path(install_dir)):
+        try:
+            f.unlink()
+        except FileNotFoundError:
+            pass
 
 
 def main_register(argv: list[str]) -> int:
@@ -120,7 +137,7 @@ def main_register(argv: list[str]) -> int:
     root = Path(__file__).resolve().parents[2]
     if a.dev or a.relay is None:
         relay = make_dev_relay(install_dir, root)
-        agent_cmd = a.agent_cmd or f'"{sys.executable}" -m agent'
+        agent_cmd = a.agent_cmd or f'"{make_dev_agent(install_dir, root)}"'
     else:
         relay, agent_cmd = a.relay, a.agent_cmd or f'"{a.relay.parent / "agentguard-agent.exe"}"'
     path = install(WinRegistry(), install_dir, relay, a.extension_id, agent_cmd)

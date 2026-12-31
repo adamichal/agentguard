@@ -96,7 +96,98 @@ function markDelivered() {
 let busy = false;    // a message is being scanned right now
 let bypass = false;  // the next send is ours, let it through
 
+// ---------------------------------------------------------------- look: colours and icons (same tokens as the management console)
+const AG_FONT = "Heebo,'Segoe UI',Arial,sans-serif";
+// Material Symbols (outlined), path data only: nothing is loaded from the network.
+const AG_ICONS = {"check_circle": "m421-298 283-283-46-45-237 237-120-120-45 45 165 166Zm59 218q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-83 31.5-156t86-127Q252-817 325-848.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 82-31.5 155T763-197.5q-54 54.5-127 86T480-80Zm0-60q142 0 241-99.5T820-480q0-142-99-241t-241-99q-141 0-240.5 99T140-480q0 141 99.5 240.5T480-140Zm0-340Z", "warning": "m40-120 440-760 440 760H40Zm104-60h672L480-760 144-180Zm361.5-65.68q8.5-8.67 8.5-21.5 0-12.82-8.68-21.32-8.67-8.5-21.5-8.5-12.82 0-21.32 8.68-8.5 8.67-8.5 21.5 0 12.82 8.68 21.32 8.67 8.5 21.5 8.5 12.82 0 21.32-8.68ZM454-348h60v-224h-60v224Zm26-122Z", "error": "M503.5-289.48q9.5-9.48 9.5-23.5t-9.48-23.52q-9.48-9.5-23.5-9.5t-23.52 9.48q-9.5 9.48-9.5 23.5t9.48 23.52q9.48 9.5 23.5 9.5t23.52-9.48ZM453-433h60v-253h-60v253Zm27.27 353q-82.74 0-155.5-31.5Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Zm.23-60Q622-140 721-239.5t99-241Q820-622 721.19-721T480-820q-141 0-240.5 98.81T140-480q0 141 99.5 240.5t241 99.5Zm-.5-340Z", "attach_file": "M728-326q0 103-72.18 174.5-72.17 71.5-175 71.5Q378-80 305.5-151.5T233-326v-380q0-72.5 51.5-123.25T408-880q72 0 123.5 50.75T583-706v360q0 42-30 72t-72.5 30q-42.5 0-72.5-29.67-30-29.68-30-72.33v-370h60v370q0 17 12.5 29.5t30.64 12.5q18.14 0 30-12.5T523-346v-360q0-48-33.5-81t-81.71-33q-48.21 0-81.5 33.06T293-706v380q0 78 54.97 132T481-140q77.92 0 132.46-54Q668-248 668-326v-390h60v390Z", "close": "m249-207-42-42 231-231-231-231 42-42 231 231 231-231 42 42-231 231 231 231-42 42-231-231-231 231Z"};
+function agIcon(name, size = 16) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 -960 960 960");
+  svg.setAttribute("width", size);
+  svg.setAttribute("height", size);
+  svg.setAttribute("fill", "currentColor");
+  svg.setAttribute("aria-hidden", "true");
+  svg.style.cssText = "flex-shrink:0";
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", AG_ICONS[name]);
+  svg.appendChild(path);
+  return svg;
+}
+const AG_BADGE = {
+  green: { bg: "#E6F4EF", fg: "#084C37", border: "#B7DFD1", icon: "check_circle" },
+  amber: { bg: "#FEF3C7", fg: "#6E3900", border: "#F3D99B", icon: "warning" },
+  red:   { bg: "#FEE2E2", fg: "#93000E", border: "#F5B7B8", icon: "error" },
+};
+
 // ---------------------------------------------------------------- status badge
+// The user can drag the badge. The place is kept per site as a fraction of the free space (0,0 = top left, 1,1 = bottom
+// right), so it stays on the screen whatever the window size and the text length are. null: never moved, the default corner.
+const BADGE_POS_KEY = "ag-badge-pos";
+const BADGE_GAP = 6;               // px between the badge and the held files
+
+let badgePos = null;
+try {
+  const p = JSON.parse(localStorage.getItem(BADGE_POS_KEY));
+  if ([p?.x, p?.y].every((n) => n >= 0 && n <= 1)) badgePos = { x: p.x, y: p.y };
+} catch { /* storage blocked or bad value: the default corner */ }
+
+// Puts the badge, and the list of held files next to it, where the user left the badge.
+function placeBadge() {
+  if (!badgePos) return;
+  const { x, y } = badgePos;
+  const across = { left: `${x * 100}%`, right: "auto", width: "max-content" };
+  const badge = document.getElementById("ag-badge");
+  if (!badge) return;
+  Object.assign(badge.style, across, {
+    top: `${y * 100}%`, bottom: "auto", transform: `translate(${-x * 100}%, ${-y * 100}%)`,
+  });
+  const files = document.getElementById("ag-files");
+  if (!files) return;
+  const h = badge.offsetHeight;
+  const badgeTop = `${y} * (100% - ${h}px)`;
+  const above = y >= 0.5;          // the files open towards the middle of the page
+  Object.assign(files.style, across, {
+    top: above ? "auto" : `calc(${badgeTop} + ${h + BADGE_GAP}px)`,
+    bottom: above ? `calc(100% - ${badgeTop} + ${BADGE_GAP}px)` : "auto",
+    transform: `translateX(${-x * 100}%)`,
+  });
+}
+
+function makeDraggable(badge) {
+  Object.assign(badge.style, { pointerEvents: "auto", cursor: "grab", touchAction: "none", userSelect: "none" });
+  badge.title = "אפשר לגרור למקום אחר";
+  let grab = null;                 // where inside the badge the pointer holds it
+  badge.addEventListener("mousedown", (e) => e.preventDefault());   // the message box keeps the focus
+  badge.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    const r = badge.getBoundingClientRect();
+    grab = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    badge.setPointerCapture(e.pointerId);
+    badge.style.cursor = "grabbing";
+  });
+  badge.addEventListener("pointermove", (e) => {
+    if (!grab) return;
+    const part = (at, free) => (free > 0 ? Math.min(1, Math.max(0, at / free)) : 0);
+    badgePos = {
+      x: part(e.clientX - grab.dx, document.documentElement.clientWidth - badge.offsetWidth),
+      y: part(e.clientY - grab.dy, document.documentElement.clientHeight - badge.offsetHeight),
+    };
+    placeBadge();
+  });
+  const drop = () => {
+    if (!grab) return;
+    grab = null;
+    badge.style.cursor = "grab";
+    try {
+      if (badgePos) localStorage.setItem(BADGE_POS_KEY, JSON.stringify(badgePos));
+    } catch { /* storage blocked: the place is kept until the page is closed */ }
+  };
+  badge.addEventListener("pointerup", drop);
+  badge.addEventListener("pointercancel", drop);
+  placeBadge();
+}
+
 function setBadge(text, color) {
   const show = () => {
     let b = document.getElementById("ag-badge");
@@ -104,12 +195,17 @@ function setBadge(text, color) {
       b = document.createElement("div");
       b.id = "ag-badge";
       b.style.cssText =
-        "position:fixed;bottom:12px;left:12px;z-index:2147483647;padding:6px 10px;" +
-        "border-radius:6px;font:13px sans-serif;color:#fff;direction:rtl;pointer-events:none";
+        "position:fixed;bottom:12px;left:12px;z-index:2147483647;display:inline-flex;align-items:center;gap:8px;" +
+        "padding:6px 12px;border-radius:9999px;border:1px solid transparent;font:500 13px/20px " + AG_FONT + ";" +
+        "box-shadow:0 1px 3px rgba(11,28,22,.12);direction:rtl;pointer-events:none";
       document.body.appendChild(b);
+      makeDraggable(b);
     }
-    b.textContent = "AgentGuard: " + text;
-    b.style.background = { green: "#1a7f37", amber: "#b26b00", red: "#c62828" }[color] || "#444";
+    const look = AG_BADGE[color] || { bg: "#E4EAE7", fg: "#131E19", border: "#D4DDD9", icon: "check_circle" };
+    b.replaceChildren(agIcon(look.icon, 16), document.createTextNode("AgentGuard: " + text));
+    b.style.background = look.bg;
+    b.style.color = look.fg;
+    b.style.borderColor = look.border;
   };
   document.body ? show() : document.addEventListener("DOMContentLoaded", show, { once: true });
 }
@@ -216,28 +312,33 @@ function confirmUnscanned(unscanned) {
     overlay.id = "ag-confirm";
     overlay.setAttribute("role", "alertdialog");
     overlay.style.cssText =
-      "position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.5);display:flex;" +
-      "align-items:center;justify-content:center;direction:rtl;font:15px sans-serif";
+      "position:fixed;inset:0;z-index:2147483647;background:rgba(11,28,22,.45);display:flex;" +
+      "align-items:center;justify-content:center;direction:rtl;font:15px/24px " + AG_FONT;
 
     const card = document.createElement("div");
     card.style.cssText =
-      "background:#fff;color:#222;border-radius:10px;padding:20px 24px;max-width:460px;" +
-      "width:calc(100vw - 48px);box-shadow:0 8px 30px rgba(0,0,0,.35)";
+      "background:#fff;color:#131E19;border:1px solid #D4DDD9;border-radius:16px;overflow:hidden;max-width:460px;" +
+      "width:calc(100vw - 48px);box-shadow:0 8px 30px rgba(11,28,22,.25)";
 
     const title = document.createElement("div");
     title.textContent = unscanned.length === 1
       ? "קובץ אחד לא נבדק על ידי AgentGuard"
       : `${unscanned.length} קבצים לא נבדקו על ידי AgentGuard`;
-    title.style.cssText = "font-weight:700;font-size:17px;margin-bottom:8px;color:#b26b00";
+    title.style.cssText =
+      "display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid #D4DDD9;" +
+      "font-weight:600;font-size:17px;line-height:24px;color:#904D00";
+    title.prepend(agIcon("warning", 22));
 
     const body = document.createElement("div");
     body.textContent =
       "סוג הקובץ אינו נתמך בבדיקה, ולכן לא זוהה בו מידע רגיש. " +
       `אם תאשרו, הוא יישלח ל-${APP_LABEL[SITE.app] || "כלי ה-AI"} כמו שהוא, בלי שינוי.`;
-    body.style.cssText = "margin-bottom:10px;line-height:1.5";
+    body.style.cssText = "padding:16px 20px 12px;line-height:1.5;color:#4B5953;font-size:14px";
 
     const list = document.createElement("ul");
-    list.style.cssText = "margin:0 0 14px;padding-inline-start:20px;max-height:140px;overflow:auto";
+    list.style.cssText =
+      "margin:0 20px 16px;padding:8px 12px;list-style:none;max-height:124px;overflow:auto;border:1px solid #D4DDD9;" +
+      "border-radius:8px;background:#EDF1EF;font:12px/18px 'JetBrains Mono',Consolas,monospace";
     for (const f of unscanned) {
       const li = document.createElement("li");
       li.textContent = f.name;
@@ -246,16 +347,18 @@ function confirmUnscanned(unscanned) {
     }
 
     const buttons = document.createElement("div");
-    buttons.style.cssText = "display:flex;gap:10px;justify-content:flex-start";
+    buttons.style.cssText =
+      "display:flex;gap:10px;justify-content:flex-start;padding:14px 20px;border-top:1px solid #D4DDD9;background:#EDF1EF";
     const mk = (label, css) => {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = label;
-      b.style.cssText = "border:0;border-radius:8px;padding:8px 16px;cursor:pointer;font:inherit;" + css;
+      b.style.cssText =
+        "min-height:38px;border-radius:8px;padding:8px 18px;cursor:pointer;font:500 14px/20px " + AG_FONT + ";" + css;
       return b;
     };
-    const cancel = mk("בטל שליחה", "background:#1a7f37;color:#fff");     // the safe choice is the default
-    const send = mk("שלח בכל זאת", "background:#eee;color:#222");
+    const cancel = mk("בטל שליחה", "background:#0F7B5A;color:#fff;border:1px solid #0F7B5A");     // the safe choice is the default
+    const send = mk("שלח בכל זאת", "background:#fff;color:#131E19;border:1px solid #D4DDD9");
 
     const done = (answer) => {
       document.removeEventListener("keydown", onKey, true);
@@ -399,13 +502,16 @@ function renderChips() {
     bar.id = "ag-files";
     bar.style.cssText =
       "position:fixed;bottom:48px;left:12px;z-index:2147483647;display:flex;flex-direction:column;" +
-      "align-items:flex-start;gap:6px;max-width:calc(100vw - 24px);direction:rtl;font:13px sans-serif";
+      "align-items:flex-start;gap:6px;max-width:calc(100vw - 24px);direction:rtl;font:13px " + AG_FONT;
     document.body.appendChild(bar);
+    placeBadge();
   }
   const sendBtn = document.createElement("button");   // the site's own button stays disabled while the box is empty
   sendBtn.type = "button";
+  sendBtn.id = "ag-send-only";
   sendBtn.textContent = "שלח בלי להוסיף פרומפט";
-  sendBtn.style.cssText = "border:0;border-radius:14px;padding:3px 12px;background:#1a7f37;color:#fff;cursor:pointer";
+  sendBtn.style.cssText =
+    "border:0;border-radius:9999px;padding:5px 12px;background:#0F7B5A;color:#fff;cursor:pointer;font:500 12px/18px " + AG_FONT;
   sendBtn.addEventListener("click", (ev) => {
     const box = findBox();
     if (box) intercept(ev, box);
@@ -414,16 +520,19 @@ function renderChips() {
   bar.replaceChildren(sendBtn, ...pendingFiles.map((file) => {
     const chip = document.createElement("span");
     const ok = isScannable(file);
-    chip.style.cssText = ok
-      ? "background:#fff;color:#222;border:1px solid #999;border-radius:14px;padding:3px 10px"
-      : "background:#fff3cd;color:#222;border:1px solid #b26b00;border-radius:14px;padding:3px 10px";
+    chip.style.cssText = "display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:4px 10px;" +
+      "font:500 12px/18px " + AG_FONT + ";" + (ok
+        ? "background:#EDF1EF;color:#131E19;border:1px solid #D4DDD9"
+        : "background:#FEF3C7;color:#6E3900;border:1px solid #E5B95C");
     chip.title = ok ? "" : "סוג קובץ שאינו נתמך: לא ייבדק, ושליחתו תדרוש אישור";
-    chip.textContent = (ok ? "📎 " : "⚠ ") + file.name + " ";
+    chip.replaceChildren(agIcon(ok ? "attach_file" : "warning", 14), document.createTextNode(file.name));
+    chip.firstChild.style.color = ok ? "#0F7B5A" : "#904D00";
     const x = document.createElement("button");
     x.type = "button";
-    x.textContent = "×";
+    x.appendChild(agIcon("close", 14));
     x.title = "הסר";
-    x.style.cssText = "border:0;background:none;cursor:pointer;font-size:15px;color:#c62828";
+    x.setAttribute("aria-label", "הסר");
+    x.style.cssText = "display:inline-flex;border:0;background:none;cursor:pointer;padding:0;color:#B91D20";
     x.addEventListener("click", (ev) => {
       ev.stopPropagation();
       if (busy) return;
@@ -434,6 +543,16 @@ function renderChips() {
     chip.appendChild(x);
     return chip;
   }));
+  syncSendOnly();
+}
+
+// "Send without adding a prompt" only makes sense while the box is empty. Once there is text, the normal send (Enter or the
+// site's own button) is intercepted and scans the text together with the held files, so the extra button is hidden.
+function syncSendOnly() {
+  const btn = document.getElementById("ag-send-only");
+  if (!btn) return;
+  const box = findBox();
+  btn.style.display = box && norm(getText(box)) ? "none" : "";
 }
 
 function holdFiles(files) {
@@ -692,6 +811,11 @@ function main() {
   document.addEventListener("change", onFilePicked, true);
   document.addEventListener("drop", onDrop, true);
   document.addEventListener("paste", onPaste, true);
+
+  // the "send without a prompt" button follows what is in the box (typing, clearing, the site emptying it after a send)
+  document.addEventListener("input", syncSendOnly, true);
+  document.addEventListener("keyup", syncSendOnly, true);
+  setInterval(syncSendOnly, 500);
 }
 
 main();

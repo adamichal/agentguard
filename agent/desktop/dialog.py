@@ -5,7 +5,8 @@
     "Address: <current folder>";
   - the file name box holds a BARE name, with invisible direction marks in front of Hebrew names, and WITHOUT
     the extension when Explorer hides known extensions;
-  - so the real path = folder + name, with the extension recovered from the folder listing.
+  - so the real path = folder + name, with the extension recovered from the folder listing. When several files share the
+    name (bid.docx, bid.pdf) the dialog does not tell which one was picked, so the employee is asked.
 
 Flow: Enter / click on Open / double-click on a file is held, the selection is resolved, scanned by the agent,
 then the clean file's full path is written into the File-name box and Open is clicked for the employee.
@@ -20,6 +21,7 @@ import uuid
 from ctypes import wintypes
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 from agent.desktop import protocol as D
 from agent.desktop.probe import _u32, exe_of  # noqa: F401  (typed Win32 signatures live in probe.py)
@@ -69,12 +71,15 @@ def parse_names(text: str) -> list[str]:
 
 @dataclass
 class Resolution:
-    kind: str                       # files | folder | nothing | missing | ambiguous
+    kind: str                       # files | folder | nothing | missing | ambiguous | cancelled
     paths: list[str] = field(default_factory=list)
 
 
-def resolve(folder: str | None, names: list[str]) -> Resolution:
-    """Turn what the dialog shows into real files. 'missing' = a Save dialog or a name that does not exist."""
+def resolve(folder: str | None, names: list[str],
+            choose: Callable[[list[str]], str | None] | None = None) -> Resolution:
+    """Turn what the dialog shows into real files. 'missing' = a Save dialog or a name that does not exist.
+
+    choose(paths) asks the employee which of several files with the same name was meant; None = none of them."""
     if not names:
         return Resolution("nothing")
     out: list[str] = []
@@ -87,14 +92,20 @@ def resolve(folder: str | None, names: list[str]) -> Resolution:
         if p.is_file():
             out.append(str(p))
             continue
-        if not p.suffix and p.parent.is_dir():          # Explorer hides known extensions: find 'name.*'
-            stem = p.name.lower()
-            matches = [c for c in p.parent.iterdir() if c.is_file() and c.stem.lower() == stem]
+        if p.parent.is_dir():                           # Explorer hides known extensions: find 'name.*'
+            stem = p.name.lower()                       # the whole name: 'bid 24.12' is a name with a dot, not a '.12' file
+            matches = sorted(c for c in p.parent.iterdir() if c.is_file() and c.stem.lower() == stem)
             if len(matches) == 1:
                 out.append(str(matches[0]))
                 continue
-            if len(matches) > 1:
-                return Resolution("ambiguous")
+            if len(matches) > 1:                         # never guess: another file would be scanned and attached
+                if choose is None:
+                    return Resolution("ambiguous")
+                picked = choose([str(m) for m in matches])
+                if picked is None:
+                    return Resolution("cancelled")
+                out.append(picked)
+                continue
         return Resolution("missing")
     return Resolution("files", out)
 
@@ -190,20 +201,39 @@ class DialogWin:
 
 # ============================================================ the flow (unit-tested with fakes)
 UNSCANNED_TEXT = "AgentGuard לא הצליח לבדוק {what} ({why}).\n\nלצרף בכל זאת, בלי בדיקה?"
+SAME_NAME_TITLE = "AgentGuard: איזה קובץ לצרף?"
+SAME_NAME_TEXT = ("יש בתיקייה כמה קבצים בשם הזה, ו-Windows לא מציג את הסוג שלהם.\n\n"
+                  "לבדוק ולצרף את הקובץ הזה?\n\u200e{name}\u200e\n\n"
+                  "כן = הקובץ הזה.  לא = {other}.  ביטול = לא לצרף כלום.")
+
+
+def choose_same_name(paths: list[str], ask: Callable[[str, str], bool | None]) -> str | None:
+    """Offer the files one by one. ask(title, text) -> True (this one) / False (not this one) / None (cancel)."""
+    for i, path in enumerate(paths):
+        other = "להציג את הקובץ הבא" if i + 1 < len(paths) else "לא לצרף כלום"
+        answer = ask(SAME_NAME_TITLE, SAME_NAME_TEXT.format(name=Path(path).name, other=other))
+        if answer is None:
+            return None
+        if answer:
+            return path
+    return None
 
 
 class DialogFlow:
-    def __init__(self, agent, win, ask, keys, unresolved=None):
+    def __init__(self, agent, win, ask, keys, unresolved=None, choose=None):
         self.agent, self.win, self.ask, self.keys = agent, win, ask, keys
         self.unresolved = unresolved or (lambda app, sent: None)
+        self.choose = choose                                         # several files with the picked name: which one?
 
     def on_open(self, app: str, info: DialogInfo) -> str:
         from agent.desktop.capture import AgentUnavailable            # late import: capture imports this module
         folder, names = self.win.read(info)
-        res = resolve(folder, names)
+        res = resolve(folder, names, self.choose)
         if res.kind in ("nothing", "missing"):
             self.win.click_open(info)                                # a Save dialog, a new name, or nothing selected
             return "passthrough"
+        if res.kind == "cancelled":
+            return "cancelled"                                       # the dialog stays open; nothing is attached
         if res.kind == "folder":
             self.keys.tap_enter()                                    # let the dialog navigate into the folder
             return "navigate"

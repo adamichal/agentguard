@@ -10,6 +10,7 @@
   .\start.ps1 -SkipExtension do not register the extension host
   .\start.ps1 -Autostart     also start the agent at Windows login (off by default)
   .\start.ps1 -NoBrowser     do not open Chrome pages
+  .\start.ps1 -StopInstalled quit an INSTALLED AgentGuard (AgentGuard-Setup.exe) first; only one agent can run per user
 
   If scripts are blocked:  powershell -ExecutionPolicy Bypass -File .\start.ps1
 
@@ -23,6 +24,7 @@ param(
   [switch]$SkipExtension,
   [switch]$Autostart,
   [switch]$NoBrowser,
+  [switch]$StopInstalled,
   [string]$Employee = "E-17"
 )
 $ErrorActionPreference = "Stop"
@@ -91,6 +93,21 @@ if (-not (Test-Path $Py)) {
 if (-not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) { Fail "Node.js (npm) is not installed." }
 Ok "python and node found"
 
+# ---------------------------------------------------------------- 0b. desktop apps (warnings only, nothing here stops the script)
+Step "Desktop apps (Claude, ChatGPT)"
+# Package names seen on a PC that has the apps: "Claude", "OpenAI.ChatGPT-Desktop" (ChatGPT Classic) and "OpenAI.Codex" (the new ChatGPT app).
+# The capture itself watches the processes claude.exe, chatgpt.exe and "chatgpt classic.exe". An app installed some other way may be reported as
+# "not found" here although it works, so this is a hint only.
+$claudeApp  = Get-AppxPackage -Name "Claude" -ErrorAction SilentlyContinue
+$chatgptApp = @("OpenAI.ChatGPT-Desktop", "OpenAI.Codex") | ForEach-Object { Get-AppxPackage -Name $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
+if ($claudeApp)  { Ok "Claude desktop is installed" }  else { Note "Claude desktop was not found by package name. Ignore this if it is installed another way; otherwise install it and sign in." }
+if ($chatgptApp) { Ok "ChatGPT desktop is installed ($($chatgptApp.Name))" } else { Note "ChatGPT desktop was not found by package name. Ignore this if it is installed another way; otherwise install it and sign in." }
+$wv2 = (Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv
+if (-not $wv2) { $wv2 = (Get-ItemProperty "HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv }
+if ($wv2) { Ok "WebView2 runtime $wv2 (the approval window needs it)" }
+else { Note "WebView2 runtime not found. The approval window may not open. Install the Evergreen runtime from Microsoft." }
+Note "Both apps must be signed in. Restart an app that was already open before the agent started."
+
 # ---------------------------------------------------------------- 1. install
 Step "Python environment"
 if (-not (Test-Path $Py)) {
@@ -153,13 +170,37 @@ else {
 
 # ---------------------------------------------------------------- 5. agent
 Step "Agent"
-if (@(Get-AgentProcs).Count -gt 0) { Ok "already running (only one copy is allowed)" }
+$installed = @(Get-Process -Name "agentguard-agent" -ErrorAction SilentlyContinue)
+if ($installed.Count -gt 0) {
+  if ($StopInstalled) {
+    foreach ($p in $installed) { Stop-Tree $p.Id }
+    foreach ($p in @(Get-Process -Name "agentguard-relay" -ErrorAction SilentlyContinue)) { Stop-Tree $p.Id }
+    Start-Sleep 2
+    if ($SkipExtension) { Ok "the installed AgentGuard was stopped (it starts again at your next login)" }
+    else { Ok "the installed AgentGuard was stopped. This run also replaces its browser link and removes its autostart; run AgentGuard-Setup.exe again to restore them" }
+  } else {
+    Fail "An INSTALLED AgentGuard is running (agentguard-agent.exe) and only one agent can run per user. Quit it from the tray, or run: .\start.ps1 -StopInstalled"
+  }
+}
+$startedAgent = $false
+if (@(Get-AgentProcs).Count -gt 0) { Ok "already running (only one copy is allowed)"; Note "it was not started by this run, so desktop capture was not checked. Look for the green tray icon." }
 else {
+  $startedAgent = $true
   $agentArgs = @("-m", "agent"); if ($Mock) { $agentArgs += "--mock" }
   $null = Start-Logged "agent" $Py $agentArgs $Root
   Start-Sleep 6
   if (@(Get-AgentProcs).Count -eq 0) { Fail "the agent stopped right after starting. See $RunDir\agent.err.log" }
   Ok ("running " + $(if ($Mock) { "(mock detector)" } else { "(full detector)" }) + ". Look for the green tray icon.")
+}
+# desktop capture runs inside the agent: confirm it came up (the agent logs "desktop capture: running")
+if ($startedAgent) {
+  $captureUp = $false
+  $errLog = Join-Path $RunDir "agent.err.log"
+  for ($i = 0; $i -lt 20 -and -not $captureUp; $i++) {
+    if ((Test-Path $errLog) -and (Select-String -Path $errLog -Pattern "desktop capture: running" -Quiet)) { $captureUp = $true } else { Start-Sleep 1 }
+  }
+  if ($captureUp) { Ok "desktop capture is running (Claude and ChatGPT desktop apps are watched)" }
+  else { Note "desktop capture did not report 'running' yet. If the tray icon is red, quit from the tray and run the script again. Log: $errLog" }
 }
 
 # ---------------------------------------------------------------- 6. extension host
@@ -180,6 +221,11 @@ Write-Host "   Server   $ServerUrl/docs"
 Write-Host "   Console  $ConsoleUrl"
 Write-Host "   Logs     $RunDir"
 Write-Host "   Stop     .\start.ps1 -Stop"
+Write-Host "`n Test in the Claude or ChatGPT DESKTOP app (no browser needed):" -ForegroundColor Yellow
+Write-Host "   1. Click in the message box and type a FULL name, the test ID 123456782 and a phone number (a lone first name is not found)."
+Write-Host "   2. Press ENTER on the keyboard (sending with the mouse is NOT held)."
+Write-Host "   3. The approval window opens (Hebrew). Approve all: the message is sent with PERSON_001 / ID_001 / PHONE_001."
+Write-Host "   Restore an answer: tray icon, right-click, the restore item. Full guide: SETUP.md"
 if (-not $SkipExtension) {
   Write-Host "`n One manual step (Chrome does not allow scripts to do it):" -ForegroundColor Yellow
   Write-Host "   1. chrome://extensions  ->  turn on 'Developer mode'"
