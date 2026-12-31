@@ -132,6 +132,20 @@ try {
   if ([p?.x, p?.y].every((n) => n >= 0 && n <= 1)) badgePos = { x: p.x, y: p.y };
 } catch { /* storage blocked or bad value: the default corner */ }
 
+// A click (not a drag) folds the badge to its icon only, so it does not cover the page; another click opens it again.
+const BADGE_FOLD_KEY = "ag-badge-folded";
+const DRAG_SLACK = 4;              // px the pointer may move and still count as a click
+
+let badgeFolded = false;
+try { badgeFolded = localStorage.getItem(BADGE_FOLD_KEY) === "1"; } catch { /* storage blocked: open */ }
+
+// The icon always, the text only when open. Folded, the full text is in the tooltip.
+function paintBadge(badge, icon, text) {
+  badge.replaceChildren(agIcon(icon, 16), ...(badgeFolded ? [] : [document.createTextNode(text)]));
+  badge.style.padding = badgeFolded ? "6px" : "6px 12px";
+  badge.title = badgeFolded ? text + " (לחיצה לפתיחה)" : "לחיצה לצמצום, גרירה להזזה";
+}
+
 // Puts the badge, and the list of held files next to it, where the user left the badge.
 function placeBadge() {
   if (!badgePos) return;
@@ -156,18 +170,19 @@ function placeBadge() {
 
 function makeDraggable(badge) {
   Object.assign(badge.style, { pointerEvents: "auto", cursor: "grab", touchAction: "none", userSelect: "none" });
-  badge.title = "אפשר לגרור למקום אחר";
   let grab = null;                 // where inside the badge the pointer holds it
   badge.addEventListener("mousedown", (e) => e.preventDefault());   // the message box keeps the focus
   badge.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     const r = badge.getBoundingClientRect();
-    grab = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    grab = { dx: e.clientX - r.left, dy: e.clientY - r.top, x: e.clientX, y: e.clientY, moved: false };
     badge.setPointerCapture(e.pointerId);
     badge.style.cursor = "grabbing";
   });
   badge.addEventListener("pointermove", (e) => {
     if (!grab) return;
+    if (!grab.moved && Math.hypot(e.clientX - grab.x, e.clientY - grab.y) <= DRAG_SLACK) return;
+    grab.moved = true;
     const part = (at, free) => (free > 0 ? Math.min(1, Math.max(0, at / free)) : 0);
     badgePos = {
       x: part(e.clientX - grab.dx, document.documentElement.clientWidth - badge.offsetWidth),
@@ -175,8 +190,14 @@ function makeDraggable(badge) {
     };
     placeBadge();
   });
-  const drop = () => {
+  const drop = (e) => {
     if (!grab) return;
+    if (!grab.moved && e.type === "pointerup") {
+      badgeFolded = !badgeFolded;
+      try { localStorage.setItem(BADGE_FOLD_KEY, badgeFolded ? "1" : "0"); } catch { /* kept until the page is closed */ }
+      paintBadge(badge, badge.dataset.icon, badge.dataset.text);
+      placeBadge();                                        // the size changed: the held files move with it
+    }
     grab = null;
     badge.style.cursor = "grab";
     try {
@@ -202,7 +223,9 @@ function setBadge(text, color) {
       makeDraggable(b);
     }
     const look = AG_BADGE[color] || { bg: "#E4EAE7", fg: "#131E19", border: "#D4DDD9", icon: "check_circle" };
-    b.replaceChildren(agIcon(look.icon, 16), document.createTextNode("AgentGuard: " + text));
+    b.dataset.icon = look.icon;
+    b.dataset.text = "AgentGuard: " + text;
+    paintBadge(b, b.dataset.icon, b.dataset.text);
     b.style.background = look.bg;
     b.style.color = look.fg;
     b.style.borderColor = look.border;
